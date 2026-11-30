@@ -1,3 +1,4 @@
+import SalaryProgress from "./components/SalaryProgress";
 import React, { useState } from "react";
 import {
   Card,
@@ -2442,6 +2443,10 @@ const EmployeeManagement: React.FC = () => {
                   <span style={{ textTransform: "capitalize" }}>{selectedEmployee.emergency_contact_relationship}</span>
                 </InfoItem>
               </InfoCard>
+            </Tabs.TabPane>
+
+            <Tabs.TabPane tab="Salary progress" key="salary-progress">
+              {activeTab === "salary-progress" && <SalaryProgress employeeId={selectedEmployee._id} />}
             </Tabs.TabPane>
 
             <Tabs.TabPane tab="Allowances" key="allowances">

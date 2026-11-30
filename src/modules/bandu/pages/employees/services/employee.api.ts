@@ -323,3 +323,68 @@ export const deleteEmployeeDocument = async (documentId: string) => {
     throw new Error(errorMessage);
   }
 };
+
+// ── Salary progress ──────────────────────────────────────────────────────────
+
+export type SalaryChangeType =
+  | 'starting'
+  | 'increment'
+  | 'decrement'
+  | 'promotion'
+  | 'adjustment'
+  | 'allowance_change';
+
+export interface SalaryChange {
+  _id: string;
+  change_type: SalaryChangeType;
+  effective_date: string;
+  previous_basic_salary: number | null;
+  new_basic_salary: number;
+  previous_allowances: number | null;
+  new_allowances: number;
+  previous_gross: number | null;
+  new_gross: number;
+  change_amount: number;
+  change_percent: number | null;
+  currency?: string;
+  reason?: string;
+  source?: 'employee_form' | 'payroll_review' | 'import' | 'salary_update';
+  payroll_period?: string;
+  changed_by_name?: string;
+  createdAt: string;
+}
+
+export interface SalaryProgress {
+  current: { basic: number; allowances: number; gross: number; salary_type: 'gross' | 'net'; currency: string };
+  hire_date: string | null;
+  tracked_since: string | null;
+  total_change: number;
+  total_change_percent: number | null;
+  history: SalaryChange[];
+}
+
+export interface UpdateSalaryParams {
+  basic_salary: number;
+  change_type?: SalaryChangeType;
+  effective_date?: string;
+  reason?: string;
+  source?: 'payroll_review' | 'salary_update';
+  payroll_period?: string;
+}
+
+export const getSalaryProgress = async (employeeId: string): Promise<SalaryProgress> => {
+  const response = await axiosInstance.get(`${BANDU_API_URL}/employees/${employeeId}/salary-history`);
+  return response.data.data;
+};
+
+/** Changes the employee's pay going forward and logs it in their salary history */
+export const updateEmployeeSalary = async (employeeId: string, params: UpdateSalaryParams) => {
+  try {
+    const response = await axiosInstance.patch(`${BANDU_API_URL}/employees/${employeeId}/salary`, params);
+    return response.data as { message: string; employee: Employee; change: SalaryChange | null };
+  } catch (error: any) {
+    const errorMessage = error?.response?.data?.message || error?.message || 'Failed to update salary';
+    message.error(errorMessage);
+    throw new Error(errorMessage);
+  }
+};
