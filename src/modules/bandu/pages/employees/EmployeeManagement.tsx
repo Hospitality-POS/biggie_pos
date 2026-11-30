@@ -10,6 +10,7 @@ import {
   Input,
   Select,
   Modal,
+  Dropdown,
   Form,
   DatePicker,
   InputNumber,
@@ -56,6 +57,8 @@ import {
   AppstoreOutlined,
   FileTextOutlined,
   SaveOutlined,
+  MoreOutlined,
+  RiseOutlined,
 } from "@ant-design/icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -681,65 +684,76 @@ const EmployeeManagement: React.FC = () => {
       ),
     },
     {
-      title: "Actions",
+      title: "",
       key: "actions",
-      render: (_: any, record: Employee) => (
-        <Space>
-          <Button type="link" icon={<EyeOutlined />} onClick={() => openViewDrawer(record)}>
-            View
-          </Button>
-          {canUpdateEmployee && (
-            <Button type="link" icon={<EditOutlined />} onClick={() => openEditModal(record)}>
-              Edit
-            </Button>
-          )}
-          {canUpdateEmployee && (record.employment_status === "active" || record.employment_status === "on_leave") && (
-            <Button
-              type="link"
-              icon={<PauseOutlined />}
-              title="Suspend"
-              onClick={() => openStatusModal("suspend", record)}
-            />
-          )}
-          {canUpdateEmployee && (record.employment_status === "suspended" || record.employment_status === "terminated") && (
-            <Popconfirm
-              title="Reinstate employee"
-              description="This will mark the employee as active again. Continue?"
-              okText="Reinstate"
-              onConfirm={() => handleReinstate(record)}
-            >
-              <Button type="link" icon={<RollbackOutlined />} title="Reinstate" />
-            </Popconfirm>
-          )}
-          {canUpdateEmployee && record.employment_status !== "terminated" && (
-            <Button
-              type="link"
-              danger
-              icon={<StopOutlined />}
-              title="Terminate"
-              onClick={() => openStatusModal("terminate", record)}
-            />
-          )}
-          {canDeleteEmployee && (
-            <Popconfirm
-              title="Delete employee permanently"
-              description="This will permanently delete the employee record and all their documents. This cannot be undone."
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => permanentDeleteMutation.mutate(record._id)}
-            >
-              <Button type="link" danger icon={<DeleteOutlined />} title="Delete permanently" />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      width: 56,
+      align: "center" as const,
+      render: (_: any, record: Employee) => employeeActionsMenu(record),
     },
   ];
 
-  const openViewDrawer = (record: Employee) => {
+  const openViewDrawer = (record: Employee, tab = "details") => {
     setSelectedEmployee(record);
     setHelbDraft(null);
+    setActiveTab(tab);
     setIsDrawerVisible(true);
+  };
+
+  // Row actions in one ⋯ menu (table and phone cards)
+  const employeeActionsMenu = (record: Employee) => {
+    const status = record.employment_status;
+    const items = [
+      { key: "view", icon: <EyeOutlined />, label: "View details" },
+      { key: "salary", icon: <RiseOutlined />, label: "Salary progress" },
+      ...(canUpdateEmployee ? [{ key: "edit", icon: <EditOutlined />, label: "Edit" }] : []),
+      ...(canUpdateEmployee && (status === "active" || status === "on_leave")
+        ? [{ key: "suspend", icon: <PauseOutlined style={{ color: "#d97706" }} />, label: "Suspend" }]
+        : []),
+      ...(canUpdateEmployee && (status === "suspended" || status === "terminated")
+        ? [{ key: "reinstate", icon: <RollbackOutlined style={{ color: "#16a34a" }} />, label: "Reinstate" }]
+        : []),
+      ...(canUpdateEmployee && status !== "terminated"
+        ? [{ key: "terminate", icon: <StopOutlined />, label: "Terminate", danger: true }]
+        : []),
+      ...(canDeleteEmployee
+        ? [{ type: "divider" as const }, { key: "delete", icon: <DeleteOutlined />, label: "Delete permanently", danger: true }]
+        : []),
+    ];
+    const onClick = ({ key, domEvent }: { key: string; domEvent: React.MouseEvent | React.KeyboardEvent }) => {
+      domEvent.stopPropagation();
+      if (key === "view") openViewDrawer(record);
+      else if (key === "salary") openViewDrawer(record, "salary-progress");
+      else if (key === "edit") openEditModal(record);
+      else if (key === "suspend") openStatusModal("suspend", record);
+      else if (key === "terminate") openStatusModal("terminate", record);
+      else if (key === "reinstate") {
+        Modal.confirm({
+          title: "Reinstate employee",
+          content: "This will mark the employee as active again. Continue?",
+          okText: "Reinstate",
+          onOk: () => handleReinstate(record),
+        });
+      } else if (key === "delete") {
+        Modal.confirm({
+          title: "Delete employee permanently",
+          content: "This will permanently delete the employee record and all their documents. This cannot be undone.",
+          okText: "Delete",
+          okButtonProps: { danger: true },
+          onOk: () => permanentDeleteMutation.mutateAsync(record._id),
+        });
+      }
+    };
+    return (
+      <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items, onClick }}>
+        <Button
+          type="text"
+          size="small"
+          icon={<MoreOutlined style={{ fontSize: 18 }} />}
+          aria-label="Employee actions"
+          onClick={(e) => e.stopPropagation()}
+        />
+      </Dropdown>
+    );
   };
 
   const openEditModal = (record: Employee, startStep = 0) => {
@@ -1373,50 +1387,7 @@ const EmployeeManagement: React.FC = () => {
                   style={{ display: "flex", justifyContent: "flex-end", gap: 2 }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openViewDrawer(emp)} />
-                  {canUpdateEmployee && (
-                    <Button type="text" size="small" icon={<EditOutlined style={{ color: C.primary }} />} onClick={() => openEditModal(emp)} />
-                  )}
-                  {canUpdateEmployee && (emp.employment_status === "active" || emp.employment_status === "on_leave") && (
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<PauseOutlined style={{ color: "#d97706" }} />}
-                      title="Suspend"
-                      onClick={() => openStatusModal("suspend", emp)}
-                    />
-                  )}
-                  {canUpdateEmployee && (emp.employment_status === "suspended" || emp.employment_status === "terminated") && (
-                    <Popconfirm
-                      title="Reinstate employee"
-                      description="This will mark the employee as active again. Continue?"
-                      okText="Reinstate"
-                      onConfirm={() => handleReinstate(emp)}
-                    >
-                      <Button type="text" size="small" icon={<RollbackOutlined style={{ color: "#16a34a" }} />} title="Reinstate" />
-                    </Popconfirm>
-                  )}
-                  {canUpdateEmployee && emp.employment_status !== "terminated" && (
-                    <Button
-                      type="text"
-                      size="small"
-                      danger
-                      icon={<StopOutlined />}
-                      title="Terminate"
-                      onClick={() => openStatusModal("terminate", emp)}
-                    />
-                  )}
-                  {canDeleteEmployee && (
-                    <Popconfirm
-                      title="Delete employee permanently"
-                      description="This will permanently delete the employee record and all their documents. This cannot be undone."
-                      okText="Delete"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => permanentDeleteMutation.mutate(emp._id)}
-                    >
-                      <Button type="text" size="small" danger icon={<DeleteOutlined />} title="Delete permanently" />
-                    </Popconfirm>
-                  )}
+                  {employeeActionsMenu(emp)}
                 </div>
               </div>
             ))}
