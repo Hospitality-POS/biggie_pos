@@ -112,7 +112,7 @@ const UpdateSalaryModal: React.FC<{
                         </Text>
                         : undefined}
                 >
-                    <InputNumber
+                    <InputNumber<number>
                         min={0}
                         style={{ width: "100%" }}
                         addonBefore={employee?.currency || "KES"}

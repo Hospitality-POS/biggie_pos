@@ -38,6 +38,8 @@ export interface Employee {
   suspension_end_date?: string;
   suspension_reason?: string;
   basic_salary: number;
+  /** Salary as entered in a foreign currency (basic_salary is the KES value) */
+  original_basic_salary?: number;
   salary_type?: 'gross' | 'net';
   currency: string;
   payment_frequency: 'daily' | 'weekly' | 'bi-weekly' | 'monthly';

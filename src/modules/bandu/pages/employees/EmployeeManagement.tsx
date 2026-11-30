@@ -905,7 +905,19 @@ const EmployeeManagement: React.FC = () => {
       const currentValues = form.getFieldsValue();
       const payload = buildEmployeePayload(currentValues);
       if (!validateRequiredFields(payload)) return;
+      // Salary change details for the employee's salary progress (the API
+      // logs the change itself whenever basic salary or allowances change)
+      if (salaryChanged) {
+        if (dayjs.isDayjs(payload.salary_effective_date)) {
+          payload.salary_effective_date = payload.salary_effective_date.toISOString();
+        }
+      } else {
+        delete payload.salary_change_type;
+        delete payload.salary_effective_date;
+        delete payload.salary_change_reason;
+      }
       await updateMutation.mutateAsync({ employeeId: selectedEmployee._id, params: payload });
+      queryClient.invalidateQueries({ queryKey: ["salary-progress", selectedEmployee._id] });
       if (payload.is_pwd && pwdCertFile) {
         try {
           await uploadEmployeeDocument(
@@ -932,6 +944,13 @@ const EmployeeManagement: React.FC = () => {
   const watchedBasicSalary = Form.useWatch("basic_salary", form);
   const watchedExchangeRate = Form.useWatch("exchange_rate", form);
   const isForeignCurrency = !!watchedCurrency && watchedCurrency !== "KES";
+  // Editing an employee and the basic salary was changed → ask what kind of
+  // change it is; it is logged in the employee's salary progress
+  const savedBasicSalary = selectedEmployee
+    ? Number(selectedEmployee.original_basic_salary ?? selectedEmployee.basic_salary ?? 0)
+    : null;
+  const salaryChanged =
+    savedBasicSalary != null && watchedBasicSalary != null && Number(watchedBasicSalary) !== savedBasicSalary;
   // PWD (person with disability) — reveals certificate fields on step 1
   const watchedIsPwd = Form.useWatch("is_pwd", form);
   // Picked PWD certificate file — held outside the form (a File can't be
@@ -1701,6 +1720,51 @@ const EmployeeManagement: React.FC = () => {
                   </Form.Item>
                 </Col>
               </Row>
+
+              {salaryChanged && (
+                <div
+                  style={{
+                    background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8,
+                    padding: "12px 12px 0", marginBottom: 16,
+                  }}
+                >
+                  <Typography.Text strong style={{ display: "block", marginBottom: 8, fontSize: 13 }}>
+                    Salary change: {savedBasicSalary?.toLocaleString()} → {Number(watchedBasicSalary).toLocaleString()}
+                    {savedBasicSalary ? ` (${Number(watchedBasicSalary) >= savedBasicSalary ? "+" : "−"}${Math.abs(((Number(watchedBasicSalary) - savedBasicSalary) / savedBasicSalary) * 100).toFixed(1)}%)` : ""}
+                    <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 12, marginLeft: 6 }}>
+                      — saved to the employee's salary progress
+                    </Typography.Text>
+                  </Typography.Text>
+                  <Row gutter={16}>
+                    <Col xs={24} md={8}>
+                      <Form.Item
+                        label="Type of change"
+                        name="salary_change_type"
+                        initialValue={Number(watchedBasicSalary) < (savedBasicSalary ?? 0) ? "decrement" : "increment"}
+                      >
+                        <Select
+                          options={[
+                            { value: "increment", label: "Increment / raise" },
+                            { value: "promotion", label: "Promotion" },
+                            { value: "adjustment", label: "Adjustment / correction" },
+                            { value: "decrement", label: "Reduction" },
+                          ]}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} md={8}>
+                      <Form.Item label="Effective from" name="salary_effective_date" initialValue={dayjs()}>
+                        <DatePicker style={{ width: "100%" }} format="DD MMM YYYY" allowClear={false} />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} md={8}>
+                      <Form.Item label="Reason (optional)" name="salary_change_reason">
+                        <Input maxLength={500} placeholder="e.g. Annual review" />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                </div>
+              )}
 
               {isForeignCurrency && (
                 <Row gutter={16}>
