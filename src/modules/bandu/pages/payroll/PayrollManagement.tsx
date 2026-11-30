@@ -56,6 +56,7 @@ import {
   ExpandOutlined,
   CompressOutlined,
   UserOutlined,
+  RiseOutlined,
 } from "@ant-design/icons";
 import { exportPayrollToExcel, exportPayrollToPDF, exportPayrollsToExcel, exportPayrollsToPDF, exportNssfFiling, exportShifFiling, exportPayeFiling, exportHelbFiling, displayBasicPay } from "@utils/payrollExport";
 import { useExportTemplate } from "@utils/exportTemplates";
@@ -90,6 +91,7 @@ import {
 } from "@services/bandu";
 import { fetchAllDepartments } from "@services/crm/departments";
 import dayjs from "dayjs";
+import UpdateSalaryModal, { type SalaryEmployee } from "@modules/bandu/pages/employees/components/UpdateSalaryModal";
 import { usePrimaryColor } from "@context/PrimaryColorContext";
 import { fetchSystemSetupDetailsById } from "@services/systemsetup";
 import { resolveBenefitTypes, computeBenefitAmount } from "@utils/benefitTypes";
@@ -299,6 +301,9 @@ const PayrollManagement: React.FC = () => {
   // preview and they are never sent to generate (this run only; nothing is
   // written to their employee record)
   const [exemptedEmployeeIds, setExemptedEmployeeIds] = useState<string[]>([]);
+  // Review step → Update salary: changes the employee's record (and salary
+  // progress), then the preview re-runs on the new pay
+  const [salaryTarget, setSalaryTarget] = useState<SalaryEmployee | null>(null);
   // Checkbox selection across the review tables — feeds the bulk "exempt" action
   const [selectedPreviewIds, setSelectedPreviewIds] = useState<string[]>([]);
 
@@ -2071,6 +2076,39 @@ const PayrollManagement: React.FC = () => {
       }))
     );
     setIsPreviewLineModalOpen(true);
+  };
+
+  // Review step → Update salary for one employee
+  const openSalaryUpdate = (line: any) => {
+    const employeeId = String(line.employee_id?._id || line.employee_id);
+    const emp = (employees || []).find((e: any) => String(e._id) === employeeId);
+    setSalaryTarget({
+      id: employeeId,
+      name: line.employee_id?.user_id?.fullname || line.employee_id?.fullname || line.fullname
+        || emp?.user_id?.fullname || line.employee_number || "Employee",
+      // The record's basic (a net-salary line shows the grossed-up figure)
+      basic_salary: Number(emp?.basic_salary ?? line.basic_salary) || 0,
+      currency: emp?.currency,
+      salary_type: emp?.salary_type,
+    });
+  };
+
+  const handleSalaryUpdated = async (employeeId: string) => {
+    setSalaryTarget(null);
+    // A basic-salary override for this run would hide the new salary
+    let overrides = previewOverrides;
+    if (overrides[employeeId]?.basic_salary !== undefined) {
+      const rest = { ...overrides[employeeId] };
+      delete rest.basic_salary;
+      overrides = { ...overrides, [employeeId]: rest };
+      setPreviewOverrides(overrides);
+    }
+    queryClient.invalidateQueries({ queryKey: ["employees"] });
+    queryClient.invalidateQueries({ queryKey: ["salary-progress", employeeId] });
+    if (pendingGenerateParams) {
+      await runPreview({ ...pendingGenerateParams, overrides });
+      message.success("Preview updated with the new salary");
+    }
   };
 
   const handleSavePreviewLine = async () => {
@@ -4211,10 +4249,21 @@ const PayrollManagement: React.FC = () => {
                       {
                         title: "",
                         key: "preview-actions",
-                        width: 84,
+                        width: 116,
                         render: (_: any, line: any) => (
                           <Space size={0}>
-                            <Tooltip title="Edit this line">
+                            <Tooltip title="Update salary — saves to the employee and their salary progress">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<RiseOutlined />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openSalaryUpdate(line);
+                                }}
+                              />
+                            </Tooltip>
+                            <Tooltip title="Edit this line (this run only)">
                               <Button
                                 type="text"
                                 size="small"
@@ -4418,6 +4467,14 @@ const PayrollManagement: React.FC = () => {
         />
         {renderLineEditForm()}
       </Modal>
+
+      {/* ── Update salary (Review Payroll — Before Running) ── */}
+      <UpdateSalaryModal
+        employee={salaryTarget}
+        payrollPeriod={pendingGenerateParams?.period_label}
+        onClose={() => setSalaryTarget(null)}
+        onUpdated={handleSalaryUpdated}
+      />
 
       {/* ── Edit Preview Line Modal (before generate) ── */}
       <Modal
