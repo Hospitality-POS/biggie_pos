@@ -2,6 +2,7 @@ import {
   AppstoreOutlined,
   AimOutlined,
   BarChartOutlined,
+  FieldTimeOutlined,
   HolderOutlined,
   LoadingOutlined,
   PlusOutlined,
@@ -36,6 +37,9 @@ import { usePrimaryColor } from "@context/PrimaryColorContext";
 import { usePOSMode } from "@context/POSModeContext";
 import QuickAddTableModal from "@components/MODALS/pro/QuickAddTableModal";
 import TableStatsPanel from "./TableStats";
+import OrderTrackingPanel from "@modules/duka/pages/orders/components/OrderTrackingPanel";
+import { getOrderTrackingSettings } from "@services/orderTracking";
+import { getPermissionChecker } from "@utils/getPermissionChecker";
 
 const HospitalWorkspace = lazy(() => import("@pages/Hospital/HospitalWorkspace"));
 const HotelPage = lazy(() => import("@pages/Hotel/HotelPage"));
@@ -43,8 +47,10 @@ const HospitalPage = lazy(() => import("@pages/Hospital/HospitalPage"));
 
 const { Text, Title } = Typography;
 
-// Page-level views: the slots/tables board vs the cross-location stats view
-type PageView = "tables" | "stats";
+// Page-level views: the slots/tables board, the kitchen/bar order tracking
+// board (when System Setup → Privacy → order tracking is on) and the
+// cross-location stats view
+type PageView = "tables" | "tracking" | "stats";
 
 // ── Mobile detection ──────────────────────────────────────────────────────────
 const useIsMobile = () => {
@@ -426,7 +432,29 @@ export default function TablePro() {
   // Keyed by user — the fetcher applies per-user privacy filtering, so the
   // cache entry must not be shared between logins.
   const currentUserKey = (user as any)?._id || user?.id || "anon";
-  const [pageView, setPageView] = useState<PageView>("tables");
+  // ?view=tracking (or stats) opens that view
+  const [pageView, setPageView] = useState<PageView>(() => {
+    const v = new URLSearchParams(window.location.search).get("view");
+    return v === "tracking" || v === "stats" ? v : "tables";
+  });
+
+  // Order Tracking tab: only while the shop has it on (same cache key the
+  // System Setup toggle refreshes) and the user can see orders
+  const trackingShopId = localStorage.getItem("shopId") || "";
+  const { data: orderTracking } = useQuery({
+    queryKey: ["orderTrackingSettings", trackingShopId],
+    queryFn: () => getOrderTrackingSettings(trackingShopId),
+    enabled: !!trackingShopId,
+    staleTime: 60_000,
+  });
+  const canSeeOrders = useMemo(() => getPermissionChecker()("ORDERS_VIEW"), []);
+  const showTracking = !!orderTracking?.enabled && canSeeOrders;
+  const activeView: PageView = pageView === "tracking" && !showTracking ? "tables" : pageView;
+  const viewOptions = [
+    { label: "Slots", value: "tables", icon: <TableOutlined /> },
+    ...(showTracking ? [{ label: "Order Tracking", value: "tracking", icon: <FieldTimeOutlined /> }] : []),
+    { label: "Stats", value: "stats", icon: <BarChartOutlined /> },
+  ];
   const queryKey = useMemo(
     () => ["tables", currentUserKey, activeTabId === DEFAULT_TAB ? "overview" : activeTabId],
     [activeTabId, currentUserKey]
@@ -773,16 +801,17 @@ export default function TablePro() {
 
           <Segmented
             block
-            value={pageView}
+            value={activeView}
             onChange={(v) => setPageView(v as PageView)}
-            options={[
-              { label: "Slots", value: "tables", icon: <TableOutlined /> },
-              { label: "Stats", value: "stats", icon: <BarChartOutlined /> },
-            ]}
+            options={viewOptions}
             style={{ marginBottom: 12 }}
           />
 
-          {pageView === "stats" ? (
+          {activeView === "tracking" ? (
+            <div style={{ minHeight: 200 }}>
+              <OrderTrackingPanel />
+            </div>
+          ) : activeView === "stats" ? (
             <div style={{ minHeight: 200 }}>
               <TableStatsPanel isMobile={true} primaryColor={primaryColor} />
             </div>
@@ -836,12 +865,9 @@ export default function TablePro() {
         <Text strong style={{ fontSize: 15, color: "#0f172a" }}>Tables</Text>
       </Space>
       <Segmented
-        value={pageView}
+        value={activeView}
         onChange={(v) => setPageView(v as PageView)}
-        options={[
-          { label: "Slots", value: "tables", icon: <TableOutlined /> },
-          { label: "Stats", value: "stats", icon: <BarChartOutlined /> },
-        ]}
+        options={viewOptions}
       />
     </Space>
   );
@@ -861,12 +887,19 @@ export default function TablePro() {
           },
         }}
       >
-        {isLoading ? (
+        {activeView === "tracking" ? (
+          <ProCard
+            title={cardTitle}
+            style={{ borderRadius: 12, boxShadow: "none", border: "none" }}
+          >
+            <OrderTrackingPanel />
+          </ProCard>
+        ) : isLoading ? (
           <ProCard title={cardTitle} style={{ borderRadius: 12, boxShadow: "none", border: "none" }}>
             <LoadingTabs />
             <LoadingTabContent isMobile={false} />
           </ProCard>
-        ) : pageView === "stats" ? (
+        ) : activeView === "stats" ? (
           <ProCard
             title={cardTitle}
             style={{ borderRadius: 12, boxShadow: "none", border: "none" }}
