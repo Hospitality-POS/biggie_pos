@@ -11,7 +11,8 @@ import { useIsCompact } from "@hooks/useIsCompact";
 const { Text } = Typography;
 const C = THEME_C;
 
-// /order-tracking — its own page in the nav, next to Orders. Kitchen and bar
+// /order-tracking — the board on its own page, kept for kitchen screens
+// bookmarked here; in the nav it is the Order Tracking tab on Tables. Kitchen and bar
 // staff keep the live board open here and tap Ready; managers read the stage
 // times.
 const OrderTrackingPage: React.FC = () => {
