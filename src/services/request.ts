@@ -415,6 +415,9 @@ axiosInstance.interceptors.response.use(
                 case 403:
                     if (response.data?.code === "ACCOUNT_INACTIVE") {
                         restrictAccount(response.data?.status);
+                    } else if (response.data?.code === "OUTSIDE_GEOFENCE") {
+                        // Clock in/out away from the branch: the clock screen
+                        // shows a dialog with what to do (attendance/clockLocation)
                     } else if (response.data?.message?.toLowerCase().includes("locked")) {
                         handleError(`Transaction Lock: ${response.data.message}`);
                     } else {

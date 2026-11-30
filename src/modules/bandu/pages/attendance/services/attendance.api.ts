@@ -2,6 +2,7 @@ import { message } from 'antd';
 import type { ParamsType } from '@ant-design/pro-components';
 import { axiosInstance } from '../../../services/client';
 import { BASE_URL } from '@utils/config';
+import { ClockLocationError, geofenceErrorFrom, getClockPosition, showClockLocationProblem } from './clockLocation';
 
 const hr_url = `${BASE_URL}/hr`;
 
@@ -83,13 +84,26 @@ export const testBiometricConnection = async () => {
 };
 
 export const clockIn = async () => {
+  // Only within the branch's radius: send where this device is
+  let position;
   try {
-    const response = await axiosInstance.post(`${hr_url}/attendance/clock-in`, undefined, {
-      timeout: 5000,
+    position = await getClockPosition();
+  } catch (e) {
+    if (e instanceof ClockLocationError) showClockLocationProblem(e);
+    throw e;
+  }
+  try {
+    const response = await axiosInstance.post(`${hr_url}/attendance/clock-in`, position, {
+      timeout: 10000,
     });
     message.success(response.data?.message || 'Clocked in successfully');
     return response.data;
   } catch (error: any) {
+    const fenced = geofenceErrorFrom(error);
+    if (fenced) {
+      showClockLocationProblem(fenced);
+      throw fenced;
+    }
     const errorMessage =
       error?.response?.data?.message || error?.message || 'Failed to clock in';
     message.error(errorMessage);
@@ -98,13 +112,26 @@ export const clockIn = async () => {
 };
 
 export const clockOut = async () => {
+  // Only within the branch's radius: send where this device is
+  let position;
   try {
-    const response = await axiosInstance.post(`${hr_url}/attendance/clock-out`, undefined, {
-      timeout: 5000,
+    position = await getClockPosition();
+  } catch (e) {
+    if (e instanceof ClockLocationError) showClockLocationProblem(e);
+    throw e;
+  }
+  try {
+    const response = await axiosInstance.post(`${hr_url}/attendance/clock-out`, position, {
+      timeout: 10000,
     });
     message.success(response.data?.message || 'Clocked out successfully');
     return response.data;
   } catch (error: any) {
+    const fenced = geofenceErrorFrom(error);
+    if (fenced) {
+      showClockLocationProblem(fenced);
+      throw fenced;
+    }
     const errorMessage =
       error?.response?.data?.message || error?.message || 'Failed to clock out';
     message.error(errorMessage);
