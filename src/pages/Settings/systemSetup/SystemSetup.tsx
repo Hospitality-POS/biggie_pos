@@ -21,6 +21,7 @@ import {
   FileTextOutlined,
   InboxOutlined,
   CreditCardOutlined,
+  AimOutlined,
 } from "@ant-design/icons";
 import InventoryControlsSettings from "./InventoryControlsSettings";
 import PayLaterSettings from "./PayLaterSettings";
@@ -41,6 +42,7 @@ import HealthcareSettings from "./HealthcareSettings";
 import TransactionLocking from "./TransactionLocking";
 import PayrollSettings from "./PayrollSettings";
 import AccessSettings from "./AccessSettings";
+import ClockInGeofenceSettings from "./ClockInGeofenceSettings";
 import DataSyncSettings from "./DataSyncSettings";
 import FormsSettings from "./FormsSettings";
 import ChartOfAccountsSettings from "./ChartOfAccountsSettings";
@@ -266,6 +268,16 @@ const SystemSetup: React.FC = () => {
           bg: "#eef2ff",
           group: "HR & Payroll",
           render: () => <AccessSettings />,
+        },
+        {
+          key: "clock-in-geofence",
+          label: "Clock-in Geofence",
+          description: "Clock in only near the branch",
+          icon: <AimOutlined />,
+          color: "#0f766e",
+          bg: "#ccfbf1",
+          group: "HR & Payroll",
+          render: () => <ClockInGeofenceSettings />,
         }
       );
     }
