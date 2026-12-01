@@ -60,6 +60,31 @@ export const patchPayrollLine = async (
   }
 };
 
+/**
+ * Change an employee's basic salary from a draft / pending / approved payroll:
+ * updates their record and salary history, and recalculates their line (and
+ * payslip, if generated) in this payroll only.
+ */
+export const patchPayrollLineSalary = async (
+  payrollId: string,
+  payload: {
+    line_id: string;
+    basic_salary: number;
+    change_type?: string;
+    effective_date?: string;
+    reason?: string;
+  }
+) => {
+  try {
+    const response = await axiosInstance.patch(`${BANDU_API_URL}/payroll/${payrollId}/line/salary`, payload);
+    return response.data as { message: string; payslip_updated: boolean };
+  } catch (error: any) {
+    const errorMessage = error?.response?.data?.message || error?.message || 'Failed to update salary';
+    message.error(errorMessage);
+    throw new Error(errorMessage);
+  }
+};
+
 export const payrollLineAction = async (
   payrollId: string,
   employeeIds: string[],
