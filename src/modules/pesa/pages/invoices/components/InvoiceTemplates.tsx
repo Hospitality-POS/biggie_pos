@@ -120,6 +120,9 @@ export interface InvoiceForPrint {
     payments?: PaymentRecord[];
     payment_ids?: PaymentRecord[];
 
+    // Payment details chosen when the invoice was created (see sysForInvoice)
+    payment_details?: { mode?: "all" | "bank" | "mpesa"; bank_text?: string } | null;
+
     // Credit/Debit Notes
     credit_notes?: any[];
     notes_adjustment?: number;
@@ -948,13 +951,25 @@ export const ServicesBanner = ({ sys }: { sys: SystemDetails }) => {
 
 // Adds the watermark to a template. The ref lands on this wrapper so printing
 // and PDF capture include the watermark layer.
+// Narrow the payment details to the option chosen on the invoice: one bank
+// (its text as saved on the invoice) or only the M-Pesa till / paybill.
+// Invoices without a choice print everything from System Setup, as before.
+export const sysForInvoice = (sys: SystemDetails, inv: InvoiceForPrint): SystemDetails => {
+    const pd = inv?.payment_details;
+    if (pd?.mode === "bank" && pd.bank_text) {
+        return { ...sys, bank_details: [pd.bank_text], TILL_NO: "", Paybill_bs: undefined, Paybill_ac: undefined };
+    }
+    if (pd?.mode === "mpesa") return { ...sys, bank_details: [] };
+    return sys;
+};
+
 const withInvoiceExtras = (
     Inner: React.ForwardRefExoticComponent<SharedProps & React.RefAttributes<HTMLDivElement>>,
     name: string,
 ) => {
     const Wrapped = React.forwardRef<HTMLDivElement, SharedProps>((props, ref) => (
         <div ref={ref} style={{ position: "relative", width: "100%", maxWidth: 730, background: "#fff" }}>
-            <Inner {...props} />
+            <Inner {...props} sys={sysForInvoice(props.sys, props.inv)} />
             <InvoiceWatermark sys={props.sys} />
         </div>
     ));
