@@ -693,6 +693,9 @@ const routes = sentryCreateBrowserRouter(
             element={guardedPage(JournalEntriesPage, "ACCOUNTING_JOURNAL_VIEW")} />
           <Route path="projects" errorElement={<NotFound />}
             element={guardedPage(ProjectsPage, PROJECT_PERMISSIONS)} />
+          {/* Leads (Mteja) shown inside Pesa, so quotes can be made out to them */}
+          <Route path="leads" errorElement={<NotFound />}
+            element={guardedPage(LeadsPage, ["CRM_LEADS_VIEW", "CUSTOMERS_VIEW"])} />
           <Route path="sales-receipts" errorElement={<NotFound />}
             element={guardedPage(SalesReceiptsPage, "ACCOUNTING_INCOME_VIEW_HISTORY")} />
           <Route path="notes" errorElement={<NotFound />}
@@ -1035,6 +1038,8 @@ const routes = sentryCreateBrowserRouter(
             element={guardedAdminPage(JournalEntriesPage, "ACCOUNTING_JOURNAL_VIEW")} />
           <Route path="projects" errorElement={<NotFound />}
             element={guardedAdminPage(ProjectsPage, PROJECT_PERMISSIONS)} />
+          <Route path="leads" errorElement={<NotFound />}
+            element={guardedAdminPage(LeadsPage, ["CRM_LEADS_VIEW", "CUSTOMERS_VIEW"])} />
           <Route path="sales-receipts" errorElement={<NotFound />}
             element={guardedAdminPage(SalesReceiptsPage, "ACCOUNTING_INCOME_VIEW_HISTORY")} />
           <Route path="notes" errorElement={<NotFound />}

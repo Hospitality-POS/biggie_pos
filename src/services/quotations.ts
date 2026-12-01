@@ -92,6 +92,8 @@ export interface Quotation {
     valid_until?: string;
     currency?: string;
     customer_id?: string | null;
+    /** Set instead of customer_id when the quote is for a CRM lead */
+    lead_id?: string | null;
     client?: QuoteClient;
     intro?: string;
     objectives_heading?: string;

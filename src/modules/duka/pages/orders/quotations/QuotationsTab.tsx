@@ -124,7 +124,12 @@ const QuotationsTab: React.FC = () => {
             render: (v, row) => <a onClick={() => openPreview(row)} style={{ fontWeight: 600 }}>{v}</a>,
         },
         { title: "Title", dataIndex: "title", ellipsis: true },
-        { title: "Client", key: "client", ellipsis: true, render: (_, row) => row.client?.name || <Text type="secondary">—</Text> },
+        { title: "Client", key: "client", ellipsis: true, render: (_, row) => (
+            <>
+                {row.client?.name || <Text type="secondary">—</Text>}
+                {row.lead_id && <Tag color="purple" style={{ marginLeft: 6 }}>Lead</Tag>}
+            </>
+        ) },
         { title: "Date", dataIndex: "issue_date", width: 110, render: (v) => (v ? dayjs(v).format("DD MMM YYYY") : "—") },
         {
             title: "Valid until", dataIndex: "valid_until", width: 110,
