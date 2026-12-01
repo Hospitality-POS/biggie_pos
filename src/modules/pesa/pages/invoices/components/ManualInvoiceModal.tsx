@@ -189,6 +189,51 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
     });
     const shopKraPin = systemSettings?.kra_pin;
 
+    // ── Payment details printed on the invoice ────────────────────────────────
+    // Banks and the M-Pesa till/paybill come from System Setup → System Profile.
+    // With more than one, the user picks which one the invoice shows.
+    const bankTexts: string[] = useMemo(
+        () => (systemSettings?.bank_details || []).map((b: any) => String(b || "").trim()).filter(Boolean),
+        [systemSettings]
+    );
+    const mpesaLabel = useMemo(() => {
+        const s: any = systemSettings;
+        if (!s) return "";
+        const name = String(s.paymentDetails?.name || "");
+        // Same rule as the printed invoice: the method selected in System Profile wins
+        const usePaybill = name ? /paybill/i.test(name) : !!s.business_no;
+        if (usePaybill && s.business_no) {
+            return `M-Pesa Paybill ${s.business_no}${s.account_no ? ` · Acc ${s.account_no}` : ""}`;
+        }
+        if (!usePaybill && s.till_no) {
+            return `M-Pesa ${name && !/till/i.test(name) ? name : "Till"} ${s.till_no}`;
+        }
+        return "";
+    }, [systemSettings]);
+    // Bank text saved on the invoice being edited, if it's no longer in System Setup
+    const savedBankText: string | undefined =
+        isEditMode && freshInvoice?.payment_details?.mode === "bank" ? freshInvoice.payment_details.bank_text : undefined;
+    const savedBankMissing = !!savedBankText && !bankTexts.includes(savedBankText);
+    const firstLine = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2).join(" · ");
+    const paymentOptions = [
+        { value: "all", label: "All payment details (every bank + M-Pesa)" },
+        ...bankTexts.map((t, i) => ({ value: `bank:${i}`, label: `Bank — ${firstLine(t)}` })),
+        ...(savedBankMissing ? [{ value: "bank:saved", label: `Bank — ${firstLine(savedBankText!)} (as saved)` }] : []),
+        ...(mpesaLabel ? [{ value: "mpesa", label: mpesaLabel }] : []),
+    ];
+    const showPaymentPicker = bankTexts.length + (mpesaLabel ? 1 : 0) > 1 || savedBankMissing;
+
+    const paymentDetailsFor = (opt?: string) => {
+        if (opt === undefined) return undefined; // picker not shown: leave as is
+        if (opt === "mpesa") return { mode: "mpesa" };
+        if (opt === "bank:saved" && savedBankText) return { mode: "bank", bank_text: savedBankText };
+        if (opt.startsWith("bank:")) {
+            const text = bankTexts[Number(opt.slice(5))];
+            if (text) return { mode: "bank", bank_text: text };
+        }
+        return { mode: "all" };
+    };
+
     // ── Tenant VAT config ─────────────────────────────────────────────────────
     const { data: tenantData } = useQuery({
         queryKey: ["tenant", tenantId],
@@ -450,6 +495,19 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
         setLines(invoiceLines.length ? invoiceLines : [newLine(vatEnabled ? standardVatRate : 0)]);
     }, [open, isEditMode, freshInvoice, form, functionalCurrency?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Payment details choice of the invoice being edited (needs the bank list loaded)
+    useEffect(() => {
+        if (!open || !isEditMode || !freshInvoice) return;
+        const pd = freshInvoice.payment_details;
+        let opt = "all";
+        if (pd?.mode === "mpesa") opt = "mpesa";
+        else if (pd?.mode === "bank" && pd.bank_text) {
+            const i = bankTexts.indexOf(pd.bank_text);
+            opt = i >= 0 ? `bank:${i}` : "bank:saved";
+        }
+        form.setFieldValue("payment_option", opt);
+    }, [open, isEditMode, freshInvoice, bankTexts, form]);
+
     // ── Auto-save draft on every change (create mode, step 0 only) ──────────────
     useEffect(() => {
         if (!open || step !== 0 || isEditMode) return;
@@ -653,8 +711,12 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
     const updateMutation = useMutation({
         mutationFn: ({ id, data }: { id: string; data: any }) =>
             updateInvoice(id, data),
-        onSuccess: () => {
+        onSuccess: (_res, { id }) => {
             message.success("Invoice updated");
+            // Open invoice views cache the invoice itself — refresh so the
+            // printed template shows the edit (e.g. a new payment details choice)
+            queryClient.invalidateQueries({ queryKey: ["invoice", id] });
+            queryClient.invalidateQueries({ queryKey: ["invoice-detail", id] });
             queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
             queryClient.invalidateQueries({ queryKey: ["invoices-unsettled"] });
             onSuccess?.();
@@ -800,6 +862,7 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
         due_date: values.due_date?.toISOString(),
         notes: values.notes,
         terms: values.terms,
+        payment_details: paymentDetailsFor(values.payment_option),
         project_id: values.project_id || null,
         status,
         vat_pricing_mode: vatPricingMode,
@@ -833,6 +896,7 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
         due_date: values.due_date?.toISOString(),
         notes: values.notes,
         terms: values.terms,
+        payment_details: paymentDetailsFor(values.payment_option),
         project_id: values.project_id || null,
         currency: selectedCurrency,
         vat_pricing_mode: vatPricingMode,
@@ -1693,6 +1757,18 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
                         </Descriptions>
                     );
                 })()}
+
+                {showPaymentPicker && (
+                    <Form.Item
+                        name="payment_option"
+                        label="Bank / Payment Details on Invoice"
+                        initialValue="all"
+                        tooltip="Choose which bank account or M-Pesa option (from System Setup → System Profile) is printed on this invoice"
+                        style={{ marginTop: 16, marginBottom: 0 }}
+                    >
+                        <Select options={paymentOptions} />
+                    </Form.Item>
+                )}
 
                 <Row gutter={16} style={{ marginTop: 16 }}>
                     <Col span={24}>

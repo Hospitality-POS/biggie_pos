@@ -304,6 +304,14 @@ const PayrollManagement: React.FC = () => {
   // Review step → Update salary: changes the employee's record (and salary
   // progress), then the preview re-runs on the new pay
   const [salaryTarget, setSalaryTarget] = useState<SalaryEmployee | null>(null);
+  // Saved payroll (draft / pending approval / approved) → Edit salary: changes
+  // the employee's record and recalculates their line + payslip in that
+  // payroll only
+  const [lineSalaryTarget, setLineSalaryTarget] = useState<{
+    employee: SalaryEmployee;
+    payroll: any;
+    lineId: string;
+  } | null>(null);
   // Checkbox selection across the review tables — feeds the bulk "exempt" action
   const [selectedPreviewIds, setSelectedPreviewIds] = useState<string[]>([]);
 
@@ -779,22 +787,38 @@ const PayrollManagement: React.FC = () => {
     {
       title: "",
       key: "actions",
-      width: 40,
-      render: (_: any, l: any) =>
-        l._payroll?.status === "draft" && canUpdatePayroll ? (
-          <Tooltip title="Edit line — salary, allowances, deductions">
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined style={{ color: primaryColor }} />}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedPayroll(l._payroll);
-                openLineModal(l);
-              }}
-            />
-          </Tooltip>
-        ) : null,
+      width: 72,
+      render: (_: any, l: any) => (
+        <Space size={0}>
+          {l._payroll?.status === "draft" && canUpdatePayroll && (
+            <Tooltip title="Edit line — salary, allowances, deductions">
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined style={{ color: primaryColor }} />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedPayroll(l._payroll);
+                  openLineModal(l);
+                }}
+              />
+            </Tooltip>
+          )}
+          {canEditLineSalary(l._payroll) && (
+            <Tooltip title="Edit salary — updates the employee and recalculates this period's pay and payslip">
+              <Button
+                type="text"
+                size="small"
+                icon={<DollarOutlined style={{ color: primaryColor }} />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openLineSalary(l._payroll, l);
+                }}
+              />
+            </Tooltip>
+          )}
+        </Space>
+      ),
     },
   ];
 
@@ -1966,6 +1990,41 @@ const PayrollManagement: React.FC = () => {
     const residual = Math.round(((storedTotal || 0) - sum) * 100) / 100;
     if (residual > 0) rows.push({ key: rows.length, name: "Other", amount: residual, basis: undefined, deductible: true });
     return rows;
+  };
+
+  // Payrolls whose lines can still take a salary change — not once processed
+  // or paid, when accounting entries are posted for their totals
+  const SALARY_EDITABLE = ["draft", "pending_approval", "approved"];
+  const canEditLineSalary = (payroll: any) =>
+    canUpdatePayroll && SALARY_EDITABLE.includes(payroll?.status) && !payroll?.journal_entry_id;
+
+  // Edit salary from a saved payroll — "current" is the salary this period ran with
+  const openLineSalary = (payroll: any, line: any) => {
+    const emp = line.employee_id || {};
+    setLineSalaryTarget({
+      payroll,
+      lineId: line._id,
+      employee: {
+        id: emp._id || line.employee_id,
+        name: emp.user_id?.fullname || emp.fullname || line.fullname || emp.employee_number || "Employee",
+        basic_salary: Number(line.basic_salary) || 0,
+        salary_type: emp.salary_type,
+      },
+    });
+  };
+
+  const handleLineSalaryUpdated = async (employeeId: string) => {
+    const payrollId = lineSalaryTarget?.payroll?._id;
+    setLineSalaryTarget(null);
+    queryClient.invalidateQueries({ queryKey: ["payrolls"] });
+    queryClient.invalidateQueries({ queryKey: ["employees"] });
+    queryClient.invalidateQueries({ queryKey: ["salary-progress", employeeId] });
+    queryClient.invalidateQueries({ queryKey: ["payslips"] });
+    // Refresh the open payroll so its line and totals show the new pay
+    if (selectedPayroll && selectedPayroll._id === payrollId) {
+      const fresh = await getPayrollById(payrollId);
+      setSelectedPayroll(fresh?.data || selectedPayroll);
+    }
   };
 
   // Open line edit modal (draft payrolls)
@@ -4476,6 +4535,15 @@ const PayrollManagement: React.FC = () => {
         onUpdated={handleSalaryUpdated}
       />
 
+      {/* ── Edit salary (saved draft / pending / approved payroll) ── */}
+      <UpdateSalaryModal
+        employee={lineSalaryTarget?.employee || null}
+        payrollPeriod={lineSalaryTarget?.payroll?.period_label}
+        payrollLine={lineSalaryTarget ? { payrollId: lineSalaryTarget.payroll._id, lineId: lineSalaryTarget.lineId } : null}
+        onClose={() => setLineSalaryTarget(null)}
+        onUpdated={handleLineSalaryUpdated}
+      />
+
       {/* ── Edit Preview Line Modal (before generate) ── */}
       <Modal
         title={`Edit Line — ${editingPreviewLine?.fullname || editingPreviewLine?.employee_number || ""}`}
@@ -4741,6 +4809,28 @@ const PayrollManagement: React.FC = () => {
                                 />
                               </Tooltip>
                             </Space>
+                          ),
+                        },
+                      ]
+                    : []),
+                  ...(canEditLineSalary(selectedPayroll)
+                    ? [
+                        {
+                          title: "",
+                          key: "salary",
+                          width: 40,
+                          render: (_: any, line: any) => (
+                            <Tooltip title="Edit salary — updates the employee and recalculates this period's pay and payslip">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<DollarOutlined style={{ color: primaryColor }} />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openLineSalary(selectedPayroll, line);
+                                }}
+                              />
+                            </Tooltip>
                           ),
                         },
                       ]

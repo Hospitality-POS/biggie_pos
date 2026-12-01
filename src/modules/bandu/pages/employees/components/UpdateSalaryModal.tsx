@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Alert, DatePicker, Form, Input, InputNumber, Modal, Select, Typography, message } from "antd";
 import dayjs from "dayjs";
 import { updateEmployeeSalary, type SalaryChangeType } from "../services/employee.api";
+import { patchPayrollLineSalary } from "../../payroll/services/payroll.api";
 
 const { Text } = Typography;
 
@@ -24,15 +25,19 @@ export interface SalaryEmployee {
 
 /**
  * Updates an employee's basic salary on their record (later payrolls use it)
- * and logs it in their salary progress. Used from Payroll → Review Payroll.
+ * and logs it in their salary progress. Used from Payroll → Review Payroll,
+ * and from a saved payroll (`payrollLine`), where it also recalculates the
+ * employee's line and payslip in that payroll only.
  */
 const UpdateSalaryModal: React.FC<{
     employee: SalaryEmployee | null;
     /** e.g. "November 2026" — noted on the history entry */
     payrollPeriod?: string;
+    /** Saved draft / pending / approved payroll the change is made from */
+    payrollLine?: { payrollId: string; lineId: string } | null;
     onClose: () => void;
     onUpdated: (employeeId: string, newBasic: number) => void;
-}> = ({ employee, payrollPeriod, onClose, onUpdated }) => {
+}> = ({ employee, payrollPeriod, payrollLine, onClose, onUpdated }) => {
     const [form] = Form.useForm();
     const [saving, setSaving] = useState(false);
     const newBasic = Form.useWatch("basic_salary", form);
@@ -61,15 +66,28 @@ const UpdateSalaryModal: React.FC<{
         }
         setSaving(true);
         try {
-            await updateEmployeeSalary(employee.id, {
-                basic_salary: Number(values.basic_salary),
-                change_type: values.change_type,
-                effective_date: values.effective_date?.toISOString(),
-                reason: values.reason?.trim() || undefined,
-                source: "payroll_review",
-                payroll_period: payrollPeriod,
-            });
-            message.success(`${employee.name}'s salary updated`);
+            if (payrollLine) {
+                const res = await patchPayrollLineSalary(payrollLine.payrollId, {
+                    line_id: payrollLine.lineId,
+                    basic_salary: Number(values.basic_salary),
+                    change_type: values.change_type,
+                    effective_date: values.effective_date?.toISOString(),
+                    reason: values.reason?.trim() || undefined,
+                });
+                message.success(
+                    `${employee.name}'s salary updated — ${payrollPeriod || "this period's"} pay${res?.payslip_updated ? " and payslip" : ""} recalculated`
+                );
+            } else {
+                await updateEmployeeSalary(employee.id, {
+                    basic_salary: Number(values.basic_salary),
+                    change_type: values.change_type,
+                    effective_date: values.effective_date?.toISOString(),
+                    reason: values.reason?.trim() || undefined,
+                    source: "payroll_review",
+                    payroll_period: payrollPeriod,
+                });
+                message.success(`${employee.name}'s salary updated`);
+            }
             onUpdated(employee.id, Number(values.basic_salary));
         } catch {
             // updateEmployeeSalary already showed the error
@@ -93,7 +111,9 @@ const UpdateSalaryModal: React.FC<{
                 showIcon
                 style={{ marginBottom: 14 }}
                 message="This changes the employee's record"
-                description="The new basic salary is saved on the employee, used for this payroll and every one after it, and added to their salary progress."
+                description={payrollLine
+                    ? `The new basic salary is saved on the employee and added to their salary progress. Their pay — PAYE, NSSF, SHIF, housing levy, net pay — and payslip are recalculated for ${payrollPeriod || "this payroll"} only; other payroll periods are not changed. Later payrolls use the new salary.`
+                    : "The new basic salary is saved on the employee, used for this payroll and every one after it, and added to their salary progress."}
             />
             <Form form={form} layout="vertical">
                 <Form.Item label="Current basic salary">

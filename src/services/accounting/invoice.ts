@@ -103,6 +103,9 @@ export interface Invoice {
     due_date?: string;
     paid_date?: string;
 
+    // Bank / M-Pesa details printed on the invoice ("all" = everything in System Setup)
+    payment_details?: { mode?: "all" | "bank" | "mpesa"; bank_text?: string } | null;
+
     // Links
     journal_entry_id?: string | { _id: string; entry_no: string; status: string };
     payment_id?: string | InvoicePaymentRef;

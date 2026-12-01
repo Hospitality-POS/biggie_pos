@@ -174,6 +174,7 @@ const POS_ROUTE_PERMISSIONS: Record<string, string> = {
 const ACCOUNTING_ROUTE_PERMISSIONS: Record<string, string> = {
   "/accounting": "ACCOUNTING_DASHBOARD_VIEW|ACCOUNTING_COA_VIEW",
   "/accounting/dashboard": "ACCOUNTING_DASHBOARD_VIEW|ACCOUNTING_COA_VIEW",
+  "/accounting/leads": "CRM_LEADS_VIEW|CUSTOMERS_VIEW",
   "/home-dashboard": "UNIFIED_DASHBOARD_VIEW",
   "/orders": "ACCOUNTING_INVOICE_VIEW|ORDERS_VIEW",
   "/accounting/sales-receipts": "ACCOUNTING_INCOME_VIEW_HISTORY",
@@ -455,6 +456,7 @@ export const useProLayoutNav = () => {
     { path: p("/accounting/asset-requests"), name: "Asset Requests", icon: <AuditOutlined />, _bare: "/accounting/asset-requests" },
     { path: p("/accounting/asset-maintenance"), name: "Asset Maintenance", icon: <AuditOutlined />, _bare: "/accounting/asset-maintenance" },
     { path: p("/customers"), name: getCustomerLabel(), icon: <UserOutlined />, _bare: "/customers" },
+    { path: p("/accounting/leads"), name: "Leads", icon: <TeamOutlined />, _bare: "/accounting/leads" },
     { path: p("/suppliers"), name: "Suppliers", icon: <FolderFilled />, _bare: "/suppliers" },
     { path: p("/payment-methods"), name: "Payment Methods", icon: <CalculatorFilled />, _bare: "/payment-methods" },
     { path: p("/system-setup"), name: "System Setup", icon: <SettingOutlined />, _bare: "/system-setup" },

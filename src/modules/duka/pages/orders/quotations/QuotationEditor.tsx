@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert, AutoComplete, Button, Card, Checkbox, DatePicker, Descriptions, Empty, Input, InputNumber, Select, Space, Spin, Typography, message,
+    Alert, AutoComplete, Button, Card, Checkbox, DatePicker, Descriptions, Empty, Input, InputNumber, Segmented, Select, Space, Spin, Typography, message,
 } from "antd";
 import {
     AppstoreOutlined, CalendarOutlined, DeleteOutlined, EyeOutlined, FileSearchOutlined, FileTextOutlined,
@@ -15,6 +15,8 @@ import {
 } from "@services/quotations";
 import { SAVED_ITEMS_KEY, listSavedItems, rememberSavedItems, type SavedItem } from "@services/savedItems";
 import { fetchAllCustomers } from "@services/customers";
+import { fetchAllLeads } from "@services/crm/leads";
+import { useTenantModules } from "@hooks/useTenantModules";
 import { THEME_C } from "@utils/getPrimaryColor";
 import ImageInput from "./ImageInput";
 import LayoutPicker from "./LayoutPicker";
@@ -32,6 +34,9 @@ const removeAt = <T,>(list: T[], i: number) => list.filter((_, j) => j !== i);
 /** Customers can be people or companies; companies have company_name */
 export const customerName = (c: any) =>
     c?.company_name || c?.customer_name || c?.name || [c?.first_name, c?.last_name].filter(Boolean).join(" ") || "";
+
+/** Leads are people or companies too; companies have company_name */
+const leadName = (l: any) => l?.company_name || l?.lead_name || l?.contact_person || "";
 
 const Field: React.FC<{ label: string; children: React.ReactNode; flex?: number | string }> = ({ label, children, flex = 1 }) => (
     <div style={{ flex, minWidth: 160 }}>
@@ -106,7 +111,13 @@ const QuotationEditor: React.FC<{
     const [saving, setSaving] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [customerSearch, setCustomerSearch] = useState("");
+    const [leadSearch, setLeadSearch] = useState("");
+    // Who the quote is for: a saved customer or a CRM lead
+    const [clientKind, setClientKind] = useState<"customer" | "lead">("customer");
     const [itemSearch, setItemSearch] = useState("");
+    // Leads live in Mteja (CRM) and are shared with Pesa
+    const { hasMteja, hasAccounting } = useTenantModules();
+    const leadsEnabled = hasMteja || hasAccounting;
 
     const { data: templates = [], isFetched: templatesReady } = useQuery({
         queryKey: ["quotation-templates"],
@@ -129,6 +140,18 @@ const QuotationEditor: React.FC<{
         staleTime: 30_000,
     });
 
+    const { data: leads = [], isFetching: leadsLoading } = useQuery({
+        queryKey: ["quotation-leads", leadSearch],
+        queryFn: () => fetchAllLeads({
+            search: leadSearch || undefined,
+            shop_id: localStorage.getItem("shopId") || undefined,
+            limit: 30,
+        } as any),
+        enabled: open && leadsEnabled && clientKind === "lead",
+        select: (res: any) => (res?.leads || res?.data || []) as any[],
+        staleTime: 30_000,
+    });
+
     const { data: savedItems = [] } = useQuery({
         queryKey: [SAVED_ITEMS_KEY, itemSearch],
         queryFn: () => listSavedItems(itemSearch),
@@ -141,6 +164,11 @@ const QuotationEditor: React.FC<{
     // The form as it was opened; a draft is only kept once it differs
     const baseline = useRef("");
     const [restoredAt, setRestoredAt] = useState<string | null>(null);
+
+    // A quote made out to a lead opens on the Lead picker
+    useEffect(() => {
+        if (quote) setClientKind(quote.lead_id ? "lead" : "customer");
+    }, [quote?._id, !!quote]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const startFresh = (fresh: Quotation, startReached: number) => {
         baseline.current = JSON.stringify(fresh);
@@ -222,13 +250,32 @@ const QuotationEditor: React.FC<{
         patch({ template_id: id, layout: t?.layout || quote?.layout });
         // A new quote that hasn't been typed into yet takes the template's text
         if (!quoteId && quote && !quote.title && t) {
-            setQuote({ ...newQuote(t), client: quote.client, customer_id: quote.customer_id, issue_date: quote.issue_date });
+            setQuote({ ...newQuote(t), client: quote.client, customer_id: quote.customer_id, lead_id: quote.lead_id, issue_date: quote.issue_date });
         }
+    };
+
+    const pickLead = (id: string | null) => {
+        const l = leads.find((x) => x._id === id);
+        patch({
+            lead_id: id,
+            customer_id: null,
+            client: l
+                ? {
+                    ...quote?.client,
+                    name: leadName(l),
+                    contact_person: l.company_name ? l.contact_person || l.lead_name || quote?.client?.contact_person || "" : quote?.client?.contact_person,
+                    phone: l.phone || "",
+                    email: l.email || "",
+                    address: [l.address?.street, l.address?.city, l.address?.county].filter(Boolean).join(", ") || quote?.client?.address || "",
+                }
+                : quote?.client,
+        });
     };
 
     const pickCustomer = (id: string | null) => {
         const c = customers.find((x) => x._id === id);
         patch({
+            lead_id: null,
             customer_id: id,
             client: c
                 ? {
@@ -313,8 +360,49 @@ const QuotationEditor: React.FC<{
     // ── Steps ────────────────────────────────────────────────────────────────
     const clientStep = quote && (
         <>
-            <StepTitle title="Client" hint="Pick a saved customer to fill the details, or type them in." />
+            <StepTitle
+                title="Client"
+                hint={leadsEnabled
+                    ? "Pick a saved customer or a lead to fill the details, or type them in."
+                    : "Pick a saved customer to fill the details, or type them in."}
+            />
+            {leadsEnabled && (
+                <Row>
+                    <Segmented
+                        value={clientKind}
+                        onChange={(v) => setClientKind(v as "customer" | "lead")}
+                        options={[
+                            { label: "Customer", value: "customer" },
+                            { label: "Lead", value: "lead" },
+                        ]}
+                    />
+                </Row>
+            )}
             <Row>
+                {clientKind === "lead" && leadsEnabled ? (
+                    <Field label="Lead (optional)">
+                        <Select
+                            style={{ width: "100%" }}
+                            showSearch allowClear
+                            filterOption={false}
+                            onSearch={setLeadSearch}
+                            notFoundContent={leadsLoading ? <Spin size="small" /> : "No leads"}
+                            value={quote.lead_id || null}
+                            onChange={(v) => pickLead(v ?? null)}
+                            placeholder="Search leads by name, company or phone"
+                            options={[
+                                // Keep the saved lead's name showing when it isn't in the search results
+                                ...(quote.lead_id && !leads.some((l) => l._id === quote.lead_id)
+                                    ? [{ value: quote.lead_id, label: quote.client?.name || "Saved lead" }]
+                                    : []),
+                                ...leads.map((l) => ({
+                                    value: l._id,
+                                    label: `${leadName(l) || "Unnamed lead"}${l.phone ? ` · ${l.phone}` : ""}${l.stage ? ` · ${l.stage}` : ""}`,
+                                })),
+                            ]}
+                        />
+                    </Field>
+                ) : (
                 <Field label="Customer (optional)">
                     <Select
                         style={{ width: "100%" }}
@@ -331,6 +419,7 @@ const QuotationEditor: React.FC<{
                         }))}
                     />
                 </Field>
+                )}
             </Row>
             <Row>
                 <Field label="Client / company name *" flex={2}>
