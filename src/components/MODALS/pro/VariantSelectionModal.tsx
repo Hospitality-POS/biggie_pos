@@ -31,6 +31,20 @@ interface VariantSelectionModalProps {
 
 const LOW_STOCK = 5;
 
+/**
+ * Variant names often repeat the product name ("Foundation - Shade 110"); the modal title
+ * already shows it, so keep only the part that tells variants apart.
+ */
+const variantLabel = (name: string, productName: string) => {
+  const full = (name || "").trim();
+  const product = (productName || "").trim();
+  if (!product || !full.toLowerCase().startsWith(product.toLowerCase())) return full;
+  let rest = full.slice(product.length).trim();
+  if (/^\(.*\)$/.test(rest) && rest.indexOf(")") === rest.length - 1) rest = rest.slice(1, -1);
+  rest = rest.replace(/^[\s\-–—:|/,]+/, "").trim();
+  return rest || full;
+};
+
 /** Asks which variant of an inventory item is being sold before it goes into the cart. */
 const VariantSelectionModal: React.FC<VariantSelectionModalProps> = ({
   open,
@@ -57,7 +71,7 @@ const VariantSelectionModal: React.FC<VariantSelectionModalProps> = ({
       footer={null}
       centered
       destroyOnClose
-      width={440}
+      width={520}
       title={
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span
@@ -161,14 +175,18 @@ const VariantSelectionModal: React.FC<VariantSelectionModalProps> = ({
                   {v.image ? (
                     <img src={v.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   ) : (
-                    v.name?.charAt(0)?.toUpperCase()
+                    variantLabel(v.name, productName).charAt(0).toUpperCase()
                   )}
                 </div>
 
                 {/* Name + stock */}
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                  <Text strong ellipsis style={{ fontSize: 14 }}>
-                    {v.name}
+                  <Text
+                    strong
+                    title={v.name}
+                    style={{ fontSize: 14, lineHeight: 1.3, wordBreak: "break-word", whiteSpace: "normal" }}
+                  >
+                    {variantLabel(v.name, productName)}
                   </Text>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     {trackStock && (
