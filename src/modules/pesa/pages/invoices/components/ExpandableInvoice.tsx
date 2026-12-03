@@ -20,7 +20,7 @@ import dayjs from "dayjs";
 import { getNotesByInvoice } from "@services/accounting/notes";
 import useSystemDetails from "@hooks/useSystemDetails";
 import {
-  TEMPLATES, TemplateId, TEMPLATE_IDS, templateById, InvoiceForPrint, SystemDetails,
+  TEMPLATES, TemplateId, TEMPLATE_IDS, templateById, InvoiceForPrint, SystemDetails, displayStatus,
 } from "./InvoiceTemplates";
 import { usePrimaryColor } from "@context/PrimaryColorContext";
 import { THEME_C, getPrimaryColor } from "@utils/getPrimaryColor";
@@ -334,12 +334,15 @@ const ReceiptTab = ({
             {record.status === "Draft" ? "Quote" : "Invoice"} Preview
           </Text>
           <Text style={{ fontSize: 11, color: C.subText }}>{record.order_no || record.invoice_no}</Text>
-          {record.status && (
-            <Tag color={record.status === "Paid" ? "success" : record.status === "Draft" ? "warning" : record.status === "Overdue" ? "error" : "processing"}
-              style={{ fontSize: 10 }}>
-              {record.status}
-            </Tag>
-          )}
+          {record.status && (() => {
+            const shown = displayStatus(record.status, record.due_date);
+            return (
+              <Tag color={shown === "Paid" ? "success" : shown === "Draft" ? "warning" : shown === "Overdue" ? "error" : "processing"}
+                style={{ fontSize: 10 }}>
+                {shown}
+              </Tag>
+            );
+          })()}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Button type="primary" icon={<FilePdfOutlined />}
@@ -459,10 +462,11 @@ const DetailsTab = ({
     items = [], served_by, created_by, subtotal, total_vat_amount,
     vat_breakdown, discount_amount, vat_pricing_mode, grand_total,
     order_no, createdAt, issue_date, due_date,
-    notes_adjustment, status, notes, terms,
+    notes_adjustment, status: savedStatus, notes, terms,
     payments, payment_ids, salesReceipts,
     journal_entry_id,
   } = record;
+  const status = displayStatus(savedStatus, due_date);
 
   // Calculate total payments including sales receipts
   const regularPayments = (payments || payment_ids || []).reduce((s, p) => s + (p.amount || 0), 0);

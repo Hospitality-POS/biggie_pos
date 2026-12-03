@@ -302,8 +302,8 @@ const buildMusterRollSheet = (
   const aoa: any[][] = [
     [company.toUpperCase()],
     [`MUSTER ROLL${payroll.period_label ? ` — ${payroll.period_label}` : ''}`],
-    // No generated-on date in the header — only the rounding note when it applies
-    [rounded ? 'Amounts rounded to whole KES' : ''],
+    // Blank meta row: keeps the rule under the title, no generated-on date or rounding note
+    [''],
     [],
     headers,
     ...bodyNums,
