@@ -198,7 +198,7 @@ export const updateRentSettings = (data: Partial<DalaRentSettings> & { shop_id: 
 
 // ── Rent reports ──────────────────────────────────────────────────────────────
 
-export const fetchRentArrears = async (params: { shop_id?: string; property_id?: string }) => {
+export const fetchRentArrears = async (params: { shop_id?: string; property_id?: string; asOf?: string; dueFrom?: string; dueTo?: string }) => {
   const response = await axiosInstance.get(`${DALA_API_URL}/reports/rent-arrears`, { params, ...headers() });
   return response.data;
 };
