@@ -1,4 +1,4 @@
-import { fetchProperties, deleteProperty } from '@services/dala';
+import { fetchProperties, deleteProperty, fetchPropertyTypes } from '@services/dala';
 import {
   DeleteOutlined,
   DownOutlined,
@@ -56,6 +56,15 @@ interface Property {
 }
 
 const PropertiesList: React.FC = () => {
+  // Type filter options come from the Property Types page, not a fixed list
+  const { data: typesResponse } = useQuery({
+    queryKey: ['property-types', 'filter'],
+    queryFn: () => fetchPropertyTypes({ status: 'active', limit: 100 }),
+  });
+  const typeFilters = Array.from(
+    new Map(((typesResponse?.data || []) as any[]).map((t) => [t.slug, t.name])).entries()
+  ).map(([value, text]) => ({ text: text as string, value: value as string }));
+  const typeName = (slug?: string) => ((typesResponse?.data || []) as any[]).find((t) => t.slug === slug)?.name || slug;
   const actionRef = useRef<ActionType>();
   const queryClient = useQueryClient();
   const [selectedProperty, setSelectedProperty] = useState(null);
@@ -108,12 +117,13 @@ const PropertiesList: React.FC = () => {
             search: false,
             render: (type) => {
               const color = type === 'land' ? 'green' : 'blue';
-              return <Tag color={color}>{type || 'N/A'}</Tag>;
+              return <Tag color={color}>{typeName(type as string) || 'N/A'}</Tag>;
             },
-            filters: [
+            filters: typeFilters.length ? typeFilters : [
               { text: 'Land', value: 'land' },
               { text: 'Apartment', value: 'apartment' },
             ],
+            filterSearch: true,
             onFilter: (value, record) => record.propertyType === value,
           },
           {

@@ -232,6 +232,7 @@ const DALA_ROUTE_PERMISSIONS: Record<string, string> = {
   "/dala/rent-collection": "DALA_RENT_COLLECTION_VIEW",
   "/dala/maintenance": "DALA_MAINTENANCE_VIEW",
   "/dala/reports": "DALA_REPORTS_VIEW",
+  "/customers": "CUSTOMERS_VIEW",
   "/reports": "REPORTS_VIEW",
   "/documents": "DOCUMENTS_VIEW",
   "/esign": "SIGNATURE_VIEW",
@@ -537,6 +538,8 @@ export const useProLayoutNav = () => {
   const dalaRoutesBase = [
     { path: p("/dala/dashboard"), name: "Dashboard", icon: <DashboardOutlined />, _bare: "/dala/dashboard" },
     { path: p("/dala/properties"), name: "Portfolio", icon: <HomeOutlined />, _bare: "/dala/properties" },
+    { path: p("/dala/units"), name: "Units", icon: <ApartmentOutlined />, _bare: "/dala/units" },
+    { path: p("/customers"), name: getCustomerLabel(), icon: <UserOutlined />, _bare: "/customers" },
     { path: p("/dala/property-types"), name: "Property Types", icon: <ApartmentOutlined />, _bare: "/dala/property-types" },
     { path: p("/dala/sales"), name: "Sales", icon: <ReconciliationOutlined />, _bare: "/dala/sales" },
     { path: p("/dala/leases"), name: "Leases & Rentals", icon: <FileTextOutlined />, _bare: "/dala/leases" },

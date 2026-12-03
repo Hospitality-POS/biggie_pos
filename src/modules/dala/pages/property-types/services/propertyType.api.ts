@@ -1,5 +1,5 @@
 import { message } from 'antd';
-import { axiosInstance, DALA_API_URL, getDalaHeaders } from '../../../services/client';
+import { axiosInstance, DALA_API_URL, getDalaHeaders, getDalaShopId } from '../../../services/client';
 import type { PropertyType } from '../../../types';
 
 export interface FetchPropertyTypesParams {
@@ -11,16 +11,8 @@ export interface FetchPropertyTypesParams {
 
 export const fetchPropertyTypes = async (params?: FetchPropertyTypesParams) => {
   try {
-    let shopId = params?.shop_id;
-    if (!shopId) {
-      const tenantStr = localStorage.getItem('tenant');
-      try {
-        const tenant = JSON.parse(tenantStr || '{}');
-        shopId = tenant.shop_id || '';
-      } catch (error) {
-        console.error('Error parsing tenant:', error);
-      }
-    }
+    // Same branch the create call saves to (it used to read tenant.shop_id, so new types never showed)
+    const shopId = params?.shop_id || getDalaShopId() || undefined;
 
     const response = await axiosInstance.get(`${DALA_API_URL}/property-types`, {
       params: {
@@ -38,10 +30,7 @@ export const fetchPropertyTypes = async (params?: FetchPropertyTypesParams) => {
 
 export const createPropertyType = async (data: Partial<PropertyType>) => {
   try {
-    let shopId = data.shop_id as string;
-    if (!shopId) {
-      shopId = localStorage.getItem('shopId') || '';
-    }
+    const shopId = ((data as any).shop_id as string) || getDalaShopId() || null;
 
     const dataWithIds = {
       ...data,
@@ -53,7 +42,7 @@ export const createPropertyType = async (data: Partial<PropertyType>) => {
     });
     return response.data;
   } catch (error: any) {
-    const errorMessage = error?.response?.data?.error || 'Failed to create property type';
+    const errorMessage = error?.response?.data?.message || error?.response?.data?.error || 'Failed to create property type';
     message.error(errorMessage);
     throw error;
   }

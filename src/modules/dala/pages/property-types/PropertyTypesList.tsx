@@ -19,6 +19,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchPropertyTypes, createPropertyType, updatePropertyType, deletePropertyType } from '@services/dala';
+import { getDalaShopId } from '../../services/client';
 
 const { TextArea } = Input;
 
@@ -65,9 +66,10 @@ const PropertyTypesList: React.FC = () => {
       setCreateModalVisible(false);
       form.resetFields();
       queryClient.invalidateQueries({ queryKey: ['property-types'] });
+      queryClient.invalidateQueries({ queryKey: ['dala', 'property-types'] });
     },
-    onError: (error: any) => {
-      message.error(error?.message || 'Failed to create property type');
+    onError: () => {
+      // the API call already showed the server's message
     },
   });
 
@@ -114,12 +116,9 @@ const PropertyTypesList: React.FC = () => {
   };
 
   const handleSubmit = async (values: any) => {
-    // Get shop_id from localStorage
-    const shopId = localStorage.getItem("shopId") || '';
-
     const dataWithIds = {
       ...values,
-      shop_id: shopId,
+      shop_id: editingType ? editingType.shop_id : (getDalaShopId() || null),
     };
 
     if (editingType) {

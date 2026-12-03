@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Button, DatePicker, Form, Select, Typography, Spin, Empty, Table, Space } from "antd";
+import { Button, DatePicker, Form, Select, Typography, Spin, Empty, Table, Space, message } from "antd";
 import { Modal } from "antd";
 import {
   HomeOutlined,
@@ -39,6 +39,9 @@ import weekOfYear from "dayjs/plugin/weekOfYear";
 import quarterOfYear from "dayjs/plugin/quarterOfYear";
 
 import { THEME_C } from "@utils/getPrimaryColor";
+import { fetchRentArrears, fetchOwnerStatement } from "../rent/services/rent.api";
+import { fetchMaintenanceCategories } from "../maintenance/services/maintenance.api";
+import { getDalaShopId } from "../../services/client";
 
 dayjs.extend(weekOfYear);
 dayjs.extend(quarterOfYear);
@@ -64,6 +67,20 @@ const TAB_CFG = [
     icon: <HomeOutlined />,
     iconColor: C.blue,
     label: "Rent Collection",
+    permissionKey: "DALA_RENT_COLLECTION_VIEW",
+  },
+  {
+    key: "arrears",
+    icon: <HomeOutlined />,
+    iconColor: C.orange,
+    label: "Rent Arrears",
+    permissionKey: "DALA_RENT_COLLECTION_VIEW",
+  },
+  {
+    key: "owner",
+    icon: <FileTextOutlined />,
+    iconColor: C.green,
+    label: "Owner Statement",
     permissionKey: "DALA_RENT_COLLECTION_VIEW",
   },
   {
@@ -349,8 +366,19 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
 
+  // Branch pages report on the current branch; /admin reports on all branches
+  const branchShopId = window.location.pathname.startsWith("/admin") ? undefined : getDalaShopId() || undefined;
+  const [result, setResult] = useState<{ title: string; content: React.ReactNode } | null>(null);
+
+  // Hand the report to the parent when there is one; otherwise show it here
+  const showReport = (title: string, content: React.ReactNode) => {
+    if (onReportGenerated) onReportGenerated(title, content);
+    else setResult({ title, content });
+  };
+
   const handleTabChange = (key: string) => {
     setActiveTab(key);
+    setResult(null);
     form.resetFields();
   };
 
@@ -410,6 +438,16 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
     }));
   }, [propertiesData]);
 
+  // ── Maintenance categories (tickets store the category name) ──────────
+  const { data: categoriesData } = useQuery({
+    queryKey: ["dala-maintenance-categories", branchShopId],
+    queryFn: () => fetchMaintenanceCategories(branchShopId ? { shop_id: branchShopId } : undefined),
+  });
+  const maintenanceCategories = useMemo(() => {
+    const list = Array.isArray(categoriesData?.data) ? categoriesData.data : [];
+    return list.map((c: any) => ({ value: c.name, label: c.name }));
+  }, [categoriesData]);
+
   // ── Date range presets ───────────────────────────────────────────────────
   const rangePresets = sharedRangePresets() as { label: string; value: [Dayjs, Dayjs] }[];
 
@@ -436,7 +474,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
               
               if (reportType === "payment-plans") {
                 data = await fetchPaymentsDueReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   property_id: values.propertyId,
@@ -495,7 +533,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               } else if (reportType === "commissions") {
                 data = await fetchCommissionsDueReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   agent_id: values.agentId,
@@ -541,7 +579,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               } else if (reportType === "already-paid") {
                 data = await fetchAlreadyPaidPaymentsReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   property_id: values.propertyId,
@@ -597,7 +635,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               } else {
                 data = await fetchSalesReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   property_id: values.propertyId,
@@ -658,11 +696,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               }
               
-              if (onReportGenerated) {
-                onReportGenerated(reportTitle, reportContent);
-              }
+              showReport(reportTitle, reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -727,7 +764,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
             setLoading(true);
             try {
               const data = await fetchRentCollectionReport({
-                shop_id: values.shopId,
+                shop_id: values.shopId || branchShopId,
                 startDate: values.dateRange?.[0]?.toISOString(),
                 endDate: values.dateRange?.[1]?.toISOString(),
                 property_id: values.propertyId,
@@ -775,11 +812,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 />
               );
               
-              if (onReportGenerated) {
-                onReportGenerated("Rent Collection Report", reportContent);
-              }
+              showReport("Rent Collection Report", reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -808,7 +844,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
             setLoading(true);
             try {
               const data = await fetchMaintenanceReport({
-                shop_id: values.shopId,
+                shop_id: values.shopId || branchShopId,
                 startDate: values.dateRange?.[0]?.toISOString(),
                 endDate: values.dateRange?.[1]?.toISOString(),
                 property_id: values.propertyId,
@@ -858,11 +894,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 />
               );
               
-              if (onReportGenerated) {
-                onReportGenerated("Maintenance Report", reportContent);
-              }
+              showReport("Maintenance Report", reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -886,12 +921,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                   label={<span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.subText }}><ToolOutlined /> Category</span>}
                   style={{ marginBottom: 14 }}
                 >
-                  <Select allowClear placeholder="All categories" style={{ width: "100%", borderRadius: 8 }}>
-                    <Option value="plumbing">Plumbing</Option>
-                    <Option value="electrical">Electrical</Option>
-                    <Option value="hvac">HVAC</Option>
-                    <Option value="painting">Painting</Option>
-                  </Select>
+                  <Select allowClear showSearch optionFilterProp="label" placeholder="All categories" style={{ width: "100%", borderRadius: 8 }} options={maintenanceCategories} />
                 </Form.Item>
               </div>
               <div style={{ flex: "1 1 200px", minWidth: 0 }}>
@@ -901,14 +931,196 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                   style={{ marginBottom: 14 }}
                 >
                   <Select allowClear placeholder="All statuses" style={{ width: "100%", borderRadius: 8 }}>
-                    <Option value="completed">Completed</Option>
-                    <Option value="in-progress">In Progress</Option>
-                    <Option value="pending">Pending</Option>
+                    <Option value="open">Open</Option>
+                    <Option value="assigned">Assigned</Option>
+                    <Option value="in_progress">In Progress</Option>
+                    <Option value="on_hold">On Hold</Option>
+                    <Option value="resolved">Resolved</Option>
+                    <Option value="closed">Closed</Option>
+                    <Option value="cancelled">Cancelled</Option>
                   </Select>
                 </Form.Item>
               </div>
             </div>
             <GenerateButton label="Generate Maintenance Report" icon={<PrinterOutlined />} />
+          </Form>
+        );
+
+      case "arrears":
+        return (
+          <Form form={form} layout="vertical" initialValues={{ asOf: dayjs() }} onFinish={async (values) => {
+            setLoading(true);
+            try {
+              const res = await fetchRentArrears({
+                shop_id: values.shopId || branchShopId,
+                property_id: values.propertyId,
+                asOf: values.asOf ? values.asOf.format("YYYY-MM-DD") : undefined,
+                dueFrom: values.dueRange?.[0]?.format("YYYY-MM-DD"),
+                dueTo: values.dueRange?.[1]?.format("YYYY-MM-DD"),
+              });
+              const totals = res?.data?.totals || {};
+              const rows = (res?.data?.rows || []).map((r: any) => ({
+                ...r,
+                reference: String(r.leaseId),
+                tenant: r.customer || "—",
+                unitLabel: [r.property, r.unit].filter(Boolean).join(" · "),
+              }));
+              const cols = [
+                { title: "Tenant", dataIndex: "tenant", key: "tenant" },
+                { title: "Account", dataIndex: "accountNumber", key: "accountNumber" },
+                { title: "Phone", dataIndex: "phone", key: "phone" },
+                { title: "Unit", dataIndex: "unitLabel", key: "unitLabel" },
+                { title: "Oldest Due", dataIndex: "oldestDue", key: "oldestDue", render: (d: string) => (d ? dayjs(d).format("DD MMM YYYY") : "—") },
+                { title: "Not Yet Due", dataIndex: "current", key: "current", render: (v: number) => formatCurrency(v || 0) },
+                { title: "1–30 Days", dataIndex: "d1_30", key: "d1_30", render: (v: number) => formatCurrency(v || 0) },
+                { title: "31–60 Days", dataIndex: "d31_60", key: "d31_60", render: (v: number) => formatCurrency(v || 0) },
+                { title: "61–90 Days", dataIndex: "d61_90", key: "d61_90", render: (v: number) => formatCurrency(v || 0) },
+                { title: "90+ Days", dataIndex: "d90_plus", key: "d90_plus", render: (v: number) => formatCurrency(v || 0) },
+                { title: "Total Owed", dataIndex: "total", key: "total", render: (v: number) => <Text strong>{formatCurrency(v || 0)}</Text> },
+                { title: "Deposit Held", dataIndex: "depositHeld", key: "depositHeld", render: (v: number) => formatCurrency(v || 0) },
+              ];
+              const exportRows = rows.map((r: any) => ({
+                Tenant: r.tenant, Account: r.accountNumber, Phone: r.phone, Unit: r.unitLabel,
+                "Oldest Due": r.oldestDue ? dayjs(r.oldestDue).format("YYYY-MM-DD") : "",
+                "Not Yet Due": r.current, "1-30 Days": r.d1_30, "31-60 Days": r.d31_60, "61-90 Days": r.d61_90,
+                "90+ Days": r.d90_plus, "Total Owed": r.total, "Deposit Held": r.depositHeld,
+              }));
+              showReport(
+                `Rent Arrears as of ${(values.asOf || dayjs()).format("DD MMM YYYY")}`,
+                <ReportTable
+                  data={rows}
+                  summary={{
+                    totalOwed: totals.total || 0,
+                    overdueTotal: (totals.total || 0) - (totals.current || 0),
+                    over90DaysTotal: totals.d90_plus || 0,
+                    tenantsInArrears: rows.length,
+                  }}
+                  summaryType="generic"
+                  columns={cols}
+                  loading={false}
+                  onExportExcel={() => handleExportExcel(exportRows, "rent-arrears")}
+                  onExportPDF={() => handleExportPDF(rows, "Rent Arrears Report", cols.map((c) => ({ title: c.title, dataIndex: c.dataIndex })))}
+                />
+              );
+            } catch (error) {
+              console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
+            } finally {
+              setLoading(false);
+            }
+          }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0 16px" }}>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <Form.Item name="asOf" label={<span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.subText }}><CalendarOutlined /> As of</span>} style={{ marginBottom: 14 }}>
+                  <DatePicker style={{ width: "100%", borderRadius: 8 }} allowClear={false} />
+                </Form.Item>
+              </div>
+              <div style={{ flex: "1 1 300px", minWidth: 0 }}>
+                <Form.Item name="dueRange" label={<span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.subText }}><CalendarOutlined /> Invoices due between (optional)</span>} style={{ marginBottom: 14 }}>
+                  <RangePicker presets={rangePresets} style={{ width: "100%", borderRadius: 8 }} />
+                </Form.Item>
+              </div>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <Form.Item name="propertyId" label={<span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.subText }}><HomeOutlined /> Property</span>} style={{ marginBottom: 14 }}>
+                  <Select showSearch allowClear optionFilterProp="label" placeholder="All properties" style={{ width: "100%", borderRadius: 8 }} options={properties} />
+                </Form.Item>
+              </div>
+            </div>
+            <GenerateButton label="Generate Rent Arrears Report" icon={<PrinterOutlined />} disabled={loading} />
+          </Form>
+        );
+
+      case "owner":
+        return (
+          <Form form={form} layout="vertical" onFinish={async (values) => {
+            setLoading(true);
+            try {
+              const res = await fetchOwnerStatement({
+                property_id: values.propertyId,
+                startDate: values.dateRange?.[0]?.format("YYYY-MM-DD"),
+                endDate: values.dateRange?.[1]?.format("YYYY-MM-DD"),
+              });
+              const st = res?.data || {};
+              const owner = st.property?.owner || {};
+              const sum = st.summary || {};
+              const collections = (st.collections || []).map((c: any, i: number) => ({ ...c, reference: c.receiptNumber || String(i) }));
+              const expenses = st.expenses || [];
+              const cols = [
+                { title: "Date", dataIndex: "date", key: "date", render: (d: string) => dayjs(d).format("DD MMM YYYY") },
+                { title: "Receipt", dataIndex: "receiptNumber", key: "receiptNumber" },
+                { title: "Unit", dataIndex: "unit", key: "unit" },
+                { title: "Method", dataIndex: "method", key: "method" },
+                { title: "Amount", dataIndex: "amount", key: "amount", render: (v: number) => formatCurrency(v || 0) },
+              ];
+              const period = `${values.dateRange[0].format("DD MMM YYYY")} – ${values.dateRange[1].format("DD MMM YYYY")}`;
+              showReport(
+                `Owner Statement — ${st.property?.name || "Property"} (${period})`,
+                <div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 24px", marginBottom: 12, fontSize: 13, color: C.subText }}>
+                    <span>Owner: <Text strong>{owner.name || "Not set on the property"}</Text></span>
+                    {owner.phone && <span>Phone: {owner.phone}</span>}
+                    {(owner.bankName || owner.bankAccount) && <span>Bank: {[owner.bankName, owner.bankAccount].filter(Boolean).join(" ")}</span>}
+                    {owner.mpesaNumber && <span>M-Pesa: {owner.mpesaNumber}</span>}
+                    <span>Management fee: {st.property?.managementFeePercent || 0}%</span>
+                  </div>
+                  <ReportTable
+                    data={collections}
+                    summary={{
+                      rentCollectedTotal: sum.collected || 0,
+                      managementFeeAmount: sum.managementFee || 0,
+                      repairsTotal: sum.maintenance || 0,
+                      dueToOwnerAmount: sum.dueToOwner || 0,
+                    }}
+                    summaryType="generic"
+                    columns={cols}
+                    loading={false}
+                    onExportExcel={() => handleExportExcel(
+                      [
+                        ...collections.map((c: any) => ({ Type: "Rent collected", Date: dayjs(c.date).format("YYYY-MM-DD"), Reference: c.receiptNumber, Unit: c.unit, Method: c.method, Amount: c.amount })),
+                        ...expenses.map((e: any) => ({ Type: "Repair", Date: dayjs(e.date).format("YYYY-MM-DD"), Reference: e.ticket, Unit: e.vendor, Method: e.description, Amount: -e.amount })),
+                        { Type: "Management fee", Amount: -(sum.managementFee || 0) },
+                        { Type: "Due to owner", Amount: sum.dueToOwner || 0 },
+                      ],
+                      "owner-statement"
+                    )}
+                    onExportPDF={() => handleExportPDF(collections, `Owner Statement — ${st.property?.name || ""} (${period})`, cols.map((c) => ({ title: c.title, dataIndex: c.dataIndex })))}
+                  />
+                  <Text strong style={{ display: "block", margin: "16px 0 8px" }}>Repairs & maintenance</Text>
+                  <Table
+                    size="small"
+                    rowKey={(r: any, i) => `${r.ticket}-${i}`}
+                    dataSource={expenses}
+                    pagination={false}
+                    columns={[
+                      { title: "Date", dataIndex: "date", render: (d: string) => dayjs(d).format("DD MMM YYYY") },
+                      { title: "Ticket", dataIndex: "ticket" },
+                      { title: "Description", dataIndex: "description" },
+                      { title: "Vendor", dataIndex: "vendor" },
+                      { title: "Amount", dataIndex: "amount", render: (v: number) => formatCurrency(v || 0) },
+                    ]}
+                  />
+                </div>
+              );
+            } catch (error) {
+              console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
+            } finally {
+              setLoading(false);
+            }
+          }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0 16px" }}>
+              <div style={{ flex: "1 1 300px", minWidth: 0 }}>
+                <Form.Item name="dateRange" label={<span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.subText }}><CalendarOutlined /> Period</span>} rules={[{ required: true, message: "Pick the statement period" }]} style={{ marginBottom: 14 }}>
+                  <RangePicker presets={rangePresets} style={{ width: "100%", borderRadius: 8 }} />
+                </Form.Item>
+              </div>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <Form.Item name="propertyId" label={<span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.subText }}><HomeOutlined /> Property</span>} rules={[{ required: true, message: "Pick a property" }]} style={{ marginBottom: 14 }}>
+                  <Select showSearch optionFilterProp="label" placeholder="Pick a property" style={{ width: "100%", borderRadius: 8 }} options={properties} />
+                </Form.Item>
+              </div>
+            </div>
+            <GenerateButton label="Generate Owner Statement" icon={<PrinterOutlined />} disabled={loading} />
           </Form>
         );
 
@@ -918,7 +1130,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
             setLoading(true);
             try {
               const data = await fetchPortfolioAnalysisReport({
-                shop_id: values.shopId,
+                shop_id: values.shopId || branchShopId,
                 startDate: values.dateRange?.[0]?.toISOString(),
                 endDate: values.dateRange?.[1]?.toISOString(),
                 property_id: values.propertyId,
@@ -964,11 +1176,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 />
               );
               
-              if (onReportGenerated) {
-                onReportGenerated("Portfolio Analysis Report", reportContent);
-              }
+              showReport("Portfolio Analysis Report", reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -1029,6 +1240,27 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
       <div style={{ padding: "0 18px 18px" }}>
         {renderTabContent()}
       </div>
+
+      {/* Results open in the same modal layout as the Duka reports */}
+      <Modal
+        open={!!result}
+        onCancel={() => setResult(null)}
+        destroyOnClose
+        width={1100}
+        style={{ top: 20 }}
+        styles={{ body: { padding: "16px 20px" } }}
+        title={
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ background: C.primaryLight, borderRadius: 7, padding: "4px 6px", color: activeTabCfg?.iconColor || C.primary, fontSize: 14, lineHeight: 1 }}>
+              {activeTabCfg?.icon || <HomeOutlined />}
+            </div>
+            <Text strong style={{ fontSize: 14, color: C.darkText }}>{result?.title}</Text>
+          </div>
+        }
+        footer={<Button onClick={() => setResult(null)} style={{ borderRadius: 8 }}>Close</Button>}
+      >
+        {result?.content}
+      </Modal>
     </div>
   );
 };
