@@ -11,6 +11,16 @@ interface ChristmasHatProps {
 type Bounds = { left: number; top: number };
 
 const FULL: Bounds = { left: 0, top: 0 };
+
+/** Santa hat: red cap flopping right, white fur trim and pom-pom. */
+const HAT_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 56">` +
+  `<path d="M8 42 C 12 20, 26 6, 44 8 C 52 9, 58 16, 56 26 C 50 18, 42 18, 38 22 C 46 28, 50 36, 52 42 Z" fill="#E03131"/>` +
+  `<path d="M38 22 C 46 28, 50 36, 52 42 L 44 42 C 42 34, 40 28, 38 22 Z" fill="#B02525"/>` +
+  `<rect x="4" y="40" width="52" height="12" rx="6" fill="#FFFFFF"/>` +
+  `<circle cx="56" cy="27" r="6.5" fill="#FFFFFF"/>` +
+  `</svg>`;
+const HAT_URL = `url("data:image/svg+xml,${encodeURIComponent(HAT_SVG)}")`;
 const boundsCache = new Map<string, Promise<Bounds>>();
 
 /**
@@ -106,33 +116,31 @@ const ChristmasHat: React.FC<ChristmasHatProps> = ({ children, size = 28 }) => {
   const y = anchor?.y ?? 0;
 
   return (
-    <span ref={wrapRef} style={{ position: "relative", display: "inline-flex", alignItems: "center", lineHeight: 0 }}>
+    <span ref={wrapRef} style={{ position: "relative", display: "inline-flex", alignItems: "center", lineHeight: 0, overflow: "visible" }}>
       {children}
-      <svg
+      {/* Drawn as a background image, not inline <svg>/<img>: headers force
+          `svg { fill: white !important }` and resize logo <img>s, which would
+          paint the hat white or stretch it. */}
+      <span
         aria-hidden="true"
-        viewBox="0 0 64 56"
-        width={size}
-        height={(size * 56) / 64}
         style={{
           position: "absolute",
+          width: size,
+          height: (size * 56) / 64,
           // Brim overlaps the top of the artwork so the hat sits on it rather than floating above.
-          top: y - size * 0.45,
-          left: x - size * 0.12,
+          top: y - size * 0.5,
+          left: x - size * 0.15,
+          backgroundImage: HAT_URL,
+          backgroundSize: "contain",
+          backgroundRepeat: "no-repeat",
           transform: "rotate(-12deg)",
           transformOrigin: "30% 90%",
+          filter: "drop-shadow(0 1px 1.5px rgba(0,0,0,0.35))",
           pointerEvents: "none",
-          zIndex: 1,
+          zIndex: 2,
           visibility: anchor ? "visible" : "hidden",
         }}
-      >
-        {/* Red cap, flopping over to the right */}
-        <path d="M8 42 C 12 20, 26 6, 44 8 C 52 9, 58 16, 56 26 C 50 18, 42 18, 38 22 C 46 28, 50 36, 52 42 Z" fill="#E03131" />
-        <path d="M38 22 C 46 28, 50 36, 52 42 L 44 42 C 42 34, 40 28, 38 22 Z" fill="#B02525" />
-        {/* White fur trim */}
-        <rect x="4" y="40" width="52" height="12" rx="6" fill="#FFFFFF" />
-        {/* Pom-pom */}
-        <circle cx="56" cy="27" r="6.5" fill="#FFFFFF" />
-      </svg>
+      />
     </span>
   );
 };

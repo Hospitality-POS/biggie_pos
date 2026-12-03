@@ -1339,7 +1339,7 @@ const AdminDashboard: React.FC = () => {
       <ProLayout
         style={{ maxWidth: "1920px" }}
         logo={
-          <ChristmasHat size={16}>
+          <ChristmasHat size={24}>
           {tenant?.tenant_logo?.url ? (
             <img
               src={tenant.tenant_logo.url}
