@@ -774,7 +774,7 @@ const writeFilingSheet = (
   rowOf: (line: any, index: number) => (string | number)[],
   filePrefix: string,
   employeeIds?: string[],
-  opts: { csv?: boolean; withHeader?: boolean } = {}
+  opts: { csv?: boolean; withHeader?: boolean; xls?: boolean } = {}
 ) => {
   const lines = filingLines(payrolls, employeeIds);
   if (!lines.length) {
@@ -798,11 +798,32 @@ const writeFilingSheet = (
   ws['!cols'] = headers.map((h) => ({ wch: Math.max(h.length + 4, 14) }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Data');
-  XLSX.writeFile(wb, `${filePrefix}_${period}.xlsx`);
+  if (opts.xls) {
+    XLSX.writeFile(wb, `${filePrefix}_${period}.xls`, { bookType: 'biff8' });
+  } else {
+    XLSX.writeFile(wb, `${filePrefix}_${period}.xlsx`);
+  }
   message.success(`${filePrefix} filing file exported (${lines.length} employees)`);
 };
 
-/** NSSF by-employer return — matches the "Nssf Data" template layout */
+// Text cell for the NSSF portal: trimmed, single-spaced, no stray characters
+const nssfText = (v: any) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
+// Digits-only identifier as a number when possible (ID NO, NSSF NO), so the
+// portal's numeric columns don't receive text; blank when missing.
+const nssfDigits = (v: any): string | number => {
+  const s = nssfText(v).replace(/[\s-]/g, '');
+  if (!s) return '';
+  return /^\d{1,15}$/.test(s) ? Number(s) : s;
+};
+
+/**
+ * NSSF by-employer return — matches the "Nssf Data" template layout.
+ * Written as Excel 97-2003 (.xls), which the NSSF portal requires. Money is
+ * rounded to 2dp and Voluntary is a numeric 0: the portal's Oracle upload
+ * fails with "ORA-06502: numeric or value error" on long unrounded floats
+ * (e.g. 21333.333333333332 from pro-rated pay) and on text in numeric cells.
+ */
 export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) =>
   writeFilingSheet(
     payrolls,
@@ -811,18 +832,19 @@ export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) =>
       const emp = empOf(line);
       const n = splitName(line);
       return [
-        emp.employee_number || '',
-        n.last.toUpperCase(),
-        n.other.toUpperCase(),
-        emp.id_number || '',
-        emp.kra_pin || '',
-        emp.nssf_number || '',
-        num(line.gross_salary),
-        '',
+        nssfText(emp.employee_number),
+        nssfText(n.last).toUpperCase(),
+        nssfText(n.other).toUpperCase(),
+        nssfDigits(emp.id_number),
+        nssfText(emp.kra_pin).toUpperCase(),
+        nssfDigits(emp.nssf_number),
+        Math.round(num(line.gross_salary) * 100) / 100,
+        0,
       ];
     },
     'NSSF_Return',
-    employeeIds
+    employeeIds,
+    { xls: true }
   );
 
 /** SHIF (by-employer) return — matches the "SHIF temp" layout */
