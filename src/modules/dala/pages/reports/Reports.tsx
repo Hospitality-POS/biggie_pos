@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Button, DatePicker, Form, Select, Typography, Spin, Empty, Table, Space } from "antd";
+import { Button, DatePicker, Form, Select, Typography, Spin, Empty, Table, Space, message } from "antd";
 import { Modal } from "antd";
 import {
   HomeOutlined,
@@ -39,6 +39,9 @@ import weekOfYear from "dayjs/plugin/weekOfYear";
 import quarterOfYear from "dayjs/plugin/quarterOfYear";
 
 import { THEME_C } from "@utils/getPrimaryColor";
+import ArrearsTab from "../rent/components/ArrearsTab";
+import OwnerStatement from "./components/OwnerStatement";
+import { getDalaShopId } from "../../services/client";
 
 dayjs.extend(weekOfYear);
 dayjs.extend(quarterOfYear);
@@ -64,6 +67,20 @@ const TAB_CFG = [
     icon: <HomeOutlined />,
     iconColor: C.blue,
     label: "Rent Collection",
+    permissionKey: "DALA_RENT_COLLECTION_VIEW",
+  },
+  {
+    key: "arrears",
+    icon: <HomeOutlined />,
+    iconColor: C.orange,
+    label: "Rent Arrears",
+    permissionKey: "DALA_RENT_COLLECTION_VIEW",
+  },
+  {
+    key: "owner",
+    icon: <FileTextOutlined />,
+    iconColor: C.green,
+    label: "Owner Statement",
     permissionKey: "DALA_RENT_COLLECTION_VIEW",
   },
   {
@@ -349,8 +366,19 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
 
+  // Branch pages report on the current branch; /admin reports on all branches
+  const branchShopId = window.location.pathname.startsWith("/admin") ? undefined : getDalaShopId() || undefined;
+  const [result, setResult] = useState<{ title: string; content: React.ReactNode } | null>(null);
+
+  // Hand the report to the parent when there is one; otherwise show it here
+  const showReport = (title: string, content: React.ReactNode) => {
+    if (onReportGenerated) onReportGenerated(title, content);
+    else setResult({ title, content });
+  };
+
   const handleTabChange = (key: string) => {
     setActiveTab(key);
+    setResult(null);
     form.resetFields();
   };
 
@@ -436,7 +464,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
               
               if (reportType === "payment-plans") {
                 data = await fetchPaymentsDueReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   property_id: values.propertyId,
@@ -495,7 +523,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               } else if (reportType === "commissions") {
                 data = await fetchCommissionsDueReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   agent_id: values.agentId,
@@ -541,7 +569,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               } else if (reportType === "already-paid") {
                 data = await fetchAlreadyPaidPaymentsReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   property_id: values.propertyId,
@@ -597,7 +625,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               } else {
                 data = await fetchSalesReport({
-                  shop_id: values.shopId,
+                  shop_id: values.shopId || branchShopId,
                   startDate: values.dateRange?.[0]?.toISOString(),
                   endDate: values.dateRange?.[1]?.toISOString(),
                   property_id: values.propertyId,
@@ -658,11 +686,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 );
               }
               
-              if (onReportGenerated) {
-                onReportGenerated(reportTitle, reportContent);
-              }
+              showReport(reportTitle, reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -727,7 +754,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
             setLoading(true);
             try {
               const data = await fetchRentCollectionReport({
-                shop_id: values.shopId,
+                shop_id: values.shopId || branchShopId,
                 startDate: values.dateRange?.[0]?.toISOString(),
                 endDate: values.dateRange?.[1]?.toISOString(),
                 property_id: values.propertyId,
@@ -775,11 +802,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 />
               );
               
-              if (onReportGenerated) {
-                onReportGenerated("Rent Collection Report", reportContent);
-              }
+              showReport("Rent Collection Report", reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -808,7 +834,7 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
             setLoading(true);
             try {
               const data = await fetchMaintenanceReport({
-                shop_id: values.shopId,
+                shop_id: values.shopId || branchShopId,
                 startDate: values.dateRange?.[0]?.toISOString(),
                 endDate: values.dateRange?.[1]?.toISOString(),
                 property_id: values.propertyId,
@@ -858,11 +884,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 />
               );
               
-              if (onReportGenerated) {
-                onReportGenerated("Maintenance Report", reportContent);
-              }
+              showReport("Maintenance Report", reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -912,13 +937,19 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
           </Form>
         );
 
+      case "arrears":
+        return <ArrearsTab shopId={getDalaShopId()} />;
+
+      case "owner":
+        return <OwnerStatement />;
+
       case "portfolio":
         return (
           <Form form={form} layout="vertical" onFinish={async (values) => {
             setLoading(true);
             try {
               const data = await fetchPortfolioAnalysisReport({
-                shop_id: values.shopId,
+                shop_id: values.shopId || branchShopId,
                 startDate: values.dateRange?.[0]?.toISOString(),
                 endDate: values.dateRange?.[1]?.toISOString(),
                 property_id: values.propertyId,
@@ -964,11 +995,10 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
                 />
               );
               
-              if (onReportGenerated) {
-                onReportGenerated("Portfolio Analysis Report", reportContent);
-              }
+              showReport("Portfolio Analysis Report", reportContent);
             } catch (error) {
               console.error("Error fetching report:", error);
+              message.error("Could not generate the report. Check the filters and try again.");
             } finally {
               setLoading(false);
             }
@@ -1029,6 +1059,27 @@ const Reports: React.FC<ReportsProps> = ({ onReportGenerated }) => {
       <div style={{ padding: "0 18px 18px" }}>
         {renderTabContent()}
       </div>
+
+      {/* Results open in the same modal layout as the Duka reports */}
+      <Modal
+        open={!!result}
+        onCancel={() => setResult(null)}
+        destroyOnClose
+        width={1100}
+        style={{ top: 20 }}
+        styles={{ body: { padding: "16px 20px" } }}
+        title={
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ background: C.primaryLight, borderRadius: 7, padding: "4px 6px", color: activeTabCfg?.iconColor || C.primary, fontSize: 14, lineHeight: 1 }}>
+              {activeTabCfg?.icon || <HomeOutlined />}
+            </div>
+            <Text strong style={{ fontSize: 14, color: C.darkText }}>{result?.title}</Text>
+          </div>
+        }
+        footer={<Button onClick={() => setResult(null)} style={{ borderRadius: 8 }}>Close</Button>}
+      >
+        {result?.content}
+      </Modal>
     </div>
   );
 };

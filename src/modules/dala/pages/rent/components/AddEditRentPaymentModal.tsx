@@ -1,328 +1,211 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Modal,
-  Form,
-  Input,
-  Select,
-  InputNumber,
-  Button,
-  Row,
-  Col,
-  message,
-  DatePicker,
-  Divider,
-  Typography,
-} from 'antd';
-import { useQuery } from '@tanstack/react-query';
-import { fetchLeases } from '@services/dala';
+import React, { useEffect, useMemo } from 'react';
+import { Modal, Form, Input, Select, InputNumber, Row, Col, DatePicker, Alert, Typography } from 'antd';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
+import { fetchLeases } from '../../leases/services/lease.api';
+import { fetchRentInvoices, recordRentPayment } from '../services/rent.api';
+import { getDalaShopId } from '../../../services/client';
+import { leaseLabel, money, day } from './rentUi';
 
 const { Option } = Select;
 const { TextArea } = Input;
 const { Text } = Typography;
 
-interface AddEditRentPaymentModalProps {
+interface RecordRentPaymentModalProps {
   visible: boolean;
   onCancel: () => void;
-  onSubmit: (values: any) => void;
-  edit?: boolean;
-  initialData?: any;
-  invoices?: any[];
+  /** Called after the payment is saved */
+  onSubmit?: (payment: any) => void;
+  /** Pre-select a lease (e.g. from the lease page) */
+  leaseId?: string;
+  /** Pre-select an invoice to settle first */
+  invoice?: any;
 }
 
-const AddEditRentPaymentModal: React.FC<AddEditRentPaymentModalProps> = ({
-  visible,
-  onCancel,
-  onSubmit,
-  edit = false,
-  initialData,
-  invoices = [],
-}) => {
+/**
+ * Record money received for a lease. The API settles the chosen invoice first,
+ * then the oldest open invoices; anything left over becomes the tenant's
+ * credit and is used on the next invoice. Deposits go to the lease deposit.
+ * Payments can't be edited: reverse a wrong one and record it again.
+ */
+const AddEditRentPaymentModal: React.FC<RecordRentPaymentModalProps> = ({ visible, onCancel, onSubmit, leaseId, invoice }) => {
   const [form] = Form.useForm();
-  const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
+  const shopId = getDalaShopId();
+  const selectedLeaseId = Form.useWatch('leaseId', form);
+  const paymentMethod = Form.useWatch('paymentMethod', form);
+  const paymentType = Form.useWatch('paymentType', form);
+  const amount = Form.useWatch('amount', form);
 
-  const { data: leases } = useQuery({
-    queryKey: ['dala-leases'],
-    queryFn: fetchLeases,
+  const { data: leasesData, isLoading: leasesLoading } = useQuery({
+    queryKey: ['dala-leases-live', shopId],
+    queryFn: () => fetchLeases({ shop_id: shopId, limit: 500 }),
     enabled: visible,
   });
+  const leases = (leasesData?.data || []).filter((l: any) => ['active', 'notice', 'pending'].includes(l.status) || l._id === leaseId);
+
+  const { data: openData } = useQuery({
+    queryKey: ['dala-open-invoices', selectedLeaseId],
+    queryFn: () => fetchRentInvoices({ leaseId: selectedLeaseId, status: 'draft,issued,partially_paid,overdue', limit: 100 }),
+    enabled: visible && !!selectedLeaseId,
+  });
+  const openInvoices = useMemo(
+    () => (openData?.data || []).filter((i: any) => i.balance > 0).sort((a: any, b: any) => dayjs(a.dueDate).diff(dayjs(b.dueDate))),
+    [openData]
+  );
+  const owed = openInvoices.reduce((s: number, i: any) => s + (i.balance || 0), 0);
+  const lease = leases.find((l: any) => l._id === selectedLeaseId);
 
   useEffect(() => {
-    if (visible) {
-      if (edit && initialData) {
-        form.setFieldsValue({
-          leaseId: initialData.leaseId,
-          invoiceId: initialData.invoiceId,
-          paymentDate: initialData.paymentDate ? dayjs(initialData.paymentDate) : dayjs(),
-          amount: initialData.amount,
-          currency: initialData.currency || 'KES',
-          paymentMethod: initialData.paymentMethod || 'mpesa',
-          mpesaCode: initialData.mpesaCode,
-          bankReference: initialData.bankReference,
-          chequeNumber: initialData.chequeNumber,
-          paymentType: initialData.paymentType || 'rent',
-          periodCovered: initialData.periodCovered,
-          status: initialData.status || 'confirmed',
-          notes: initialData.notes || '',
-        });
-        if (initialData.invoiceId) {
-          const invoice = invoices.find((inv: any) => inv._id === initialData.invoiceId);
-          setSelectedInvoice(invoice);
-        }
-      } else {
-        form.resetFields();
-        form.setFieldsValue({
-          paymentDate: dayjs(),
-          currency: 'KES',
-          paymentMethod: 'mpesa',
-          paymentType: 'rent',
-          status: 'confirmed',
-        });
-      }
-    }
-  }, [visible, edit, initialData, form, invoices]);
+    if (!visible) return;
+    form.resetFields();
+    form.setFieldsValue({
+      leaseId: invoice?.leaseId || leaseId,
+      invoiceId: invoice?._id,
+      amount: invoice?.balance,
+      paymentDate: dayjs(),
+      paymentMethod: 'mpesa',
+      paymentType: 'rent',
+    });
+  }, [visible, leaseId, invoice, form]);
 
-  const handleInvoiceChange = (value: string) => {
-    const invoice = invoices.find((inv: any) => inv._id === value);
-    setSelectedInvoice(invoice);
-    if (invoice) {
-      form.setFieldsValue({
-        leaseId: invoice.leaseId,
-        amount: invoice.balance,
-        occupantId: invoice.occupantId,
-        propertyId: invoice.propertyId,
-        unitId: invoice.unitId,
-        periodCovered: invoice.periodStart.substring(0, 7),
-      });
-    }
+  const mutation = useMutation({
+    mutationFn: recordRentPayment,
+    onSuccess: (res: any) => {
+      onSubmit?.(res?.data);
+      onCancel();
+    },
+  });
+
+  const handleOk = async () => {
+    const v = await form.validateFields();
+    mutation.mutate({
+      ...v,
+      shop_id: shopId,
+      paymentDate: v.paymentDate.toISOString(),
+      invoiceId: v.paymentType === 'deposit' ? undefined : v.invoiceId,
+    });
   };
 
-  const handlePaymentMethodChange = (value: string) => {
-    // Clear method-specific fields when changing payment method
-    if (value !== 'mpesa') {
-      form.setFieldValue('mpesaCode', undefined);
-    }
-    if (value !== 'bank_transfer') {
-      form.setFieldValue('bankReference', undefined);
-    }
-    if (value !== 'cheque') {
-      form.setFieldValue('chequeNumber', undefined);
-    }
-  };
-
-  const handleSubmit = async () => {
-    try {
-      const values = await form.validateFields();
-      
-      const formattedValues = {
-        ...values,
-        paymentDate: values.paymentDate.format('YYYY-MM-DD'),
-        receiptNumber: `RCPT-${Date.now()}`,
-      };
-      
-      onSubmit(formattedValues);
-      form.resetFields();
-      setSelectedInvoice(null);
-      return true;
-    } catch (error) {
-      message.error('Please check all fields');
-      return false;
-    }
-  };
-
-  const getInvoicesForLease = (leaseId: string) => {
-    return invoices.filter((inv: any) => inv.leaseId === leaseId && inv.balance > 0);
-  };
+  const surplus = paymentType !== 'deposit' && amount > owed ? amount - owed : 0;
 
   return (
     <Modal
-      title={edit ? 'Edit Rent Payment' : 'Record Rent Payment'}
+      title="Record payment"
       open={visible}
       onCancel={onCancel}
-      width={700}
-      footer={null}
+      onOk={handleOk}
+      okText="Record payment"
+      confirmLoading={mutation.isLoading}
+      width={680}
       destroyOnClose
     >
-      <div style={{ padding: '24px 0' }}>
-        <Form form={form} layout="vertical">
-          {/* Lease & Invoice Selection */}
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                label="Invoice"
-                name="invoiceId"
-                rules={[{ required: true, message: 'Please select an invoice' }]}
-              >
-                <Select
-                  placeholder="Select invoice"
-                  onChange={handleInvoiceChange}
-                  showSearch
-                  filterOption={(input, option) =>
-                    (option?.children as string)?.toLowerCase().includes(input.toLowerCase())
-                  }
-                >
-                  {invoices
-                    .filter((inv: any) => inv.balance > 0)
-                    .map((invoice: any) => (
-                      <Option key={invoice._id} value={invoice._id}>
-                        {invoice.invoiceNumber} - Balance: KES {invoice.balance.toLocaleString()}
-                      </Option>
-                    ))}
-                </Select>
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item label="Lease ID" name="leaseId">
-                <Input disabled placeholder="Auto-populated" />
-              </Form.Item>
-            </Col>
-          </Row>
+      <Form form={form} layout="vertical">
+        <Form.Item name="leaseId" label="Lease" rules={[{ required: true, message: 'Pick the lease this payment is for' }]}>
+          <Select
+            showSearch
+            loading={leasesLoading}
+            placeholder="Search by account, tenant, unit or property"
+            optionFilterProp="label"
+            options={leases.map((l: any) => ({ value: l._id, label: leaseLabel(l) || l._id }))}
+            onChange={() => form.setFieldsValue({ invoiceId: undefined })}
+          />
+        </Form.Item>
 
-          {/* Payment Details */}
-          <Divider orientation="left">Payment Details</Divider>
-          
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                label="Payment Date"
-                name="paymentDate"
-                rules={[{ required: true, message: 'Please select payment date' }]}
-              >
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                label="Amount"
-                name="amount"
-                rules={[{ required: true, message: 'Please enter amount' }]}
-              >
-                <InputNumber
-                  style={{ width: '100%' }}
-                  min={0}
-                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(value: string | undefined) => Number(value?.replace(/\$\s?|(,*)/g, '') || 0)}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
+        {lease && (
+          <Alert
+            style={{ marginBottom: 16 }}
+            type={owed > 0 ? 'warning' : 'info'}
+            showIcon
+            message={
+              <span>
+                Owed: <Text strong>{money(owed)}</Text> on {openInvoices.length} open invoice(s)
+                {lease.creditBalance > 0 && <> · Credit on account: <Text strong>{money(lease.creditBalance)}</Text></>}
+                {lease.depositAmount > 0 && <> · Deposit paid {money(lease.depositPaid)} of {money(lease.depositAmount)}</>}
+              </span>
+            }
+          />
+        )}
 
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                label="Payment Method"
-                name="paymentMethod"
-                rules={[{ required: true, message: 'Please select payment method' }]}
-              >
-                <Select onChange={handlePaymentMethodChange}>
-                  <Option value="cash">Cash</Option>
-                  <Option value="mpesa">M-Pesa</Option>
-                  <Option value="bank_transfer">Bank Transfer</Option>
-                  <Option value="cheque">Cheque</Option>
-                  <Option value="card">Card</Option>
-                  <Option value="other">Other</Option>
-                </Select>
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                label="Payment Type"
-                name="paymentType"
-                rules={[{ required: true, message: 'Please select payment type' }]}
-              >
-                <Select>
-                  <Option value="rent">Rent</Option>
-                  <Option value="deposit">Deposit</Option>
-                  <Option value="service_charge">Service Charge</Option>
-                  <Option value="penalty">Penalty</Option>
-                  <Option value="advance">Advance Payment</Option>
-                  <Option value="other">Other</Option>
-                </Select>
-              </Form.Item>
-            </Col>
-          </Row>
-
-          {/* Method-specific fields */}
-          {form.getFieldValue('paymentMethod') === 'mpesa' && (
-            <Form.Item
-              label="M-Pesa Transaction Code"
-              name="mpesaCode"
-              rules={[{ required: true, message: 'Please enter M-Pesa code' }]}
-            >
-              <Input placeholder="e.g., XYZ123ABC" />
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item name="paymentType" label="Payment for" rules={[{ required: true }]}>
+              <Select>
+                <Option value="rent">Rent and charges</Option>
+                <Option value="deposit">Deposit</Option>
+                <Option value="advance">Advance (credit for future rent)</Option>
+              </Select>
             </Form.Item>
-          )}
-
-          {form.getFieldValue('paymentMethod') === 'bank_transfer' && (
+          </Col>
+          <Col span={12}>
             <Form.Item
-              label="Bank Reference Number"
-              name="bankReference"
-              rules={[{ required: true, message: 'Please enter bank reference' }]}
+              name="invoiceId"
+              label="Settle this invoice first"
+              tooltip="Optional. Without one, the payment clears the oldest invoices first."
             >
-              <Input placeholder="e.g., REF-2024-001" />
+              <Select allowClear placeholder="Oldest first" disabled={paymentType === 'deposit' || !selectedLeaseId}>
+                {openInvoices.map((i: any) => (
+                  <Option key={i._id} value={i._id}>
+                    {i.invoiceNumber} · due {day(i.dueDate)} · {money(i.balance)}
+                  </Option>
+                ))}
+              </Select>
             </Form.Item>
-          )}
+          </Col>
+        </Row>
 
-          {form.getFieldValue('paymentMethod') === 'cheque' && (
-            <Form.Item
-              label="Cheque Number"
-              name="chequeNumber"
-              rules={[{ required: true, message: 'Please enter cheque number' }]}
-            >
-              <Input placeholder="e.g., 001234" />
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item name="amount" label="Amount (KES)" rules={[{ required: true, message: 'Enter the amount' }]}>
+              <InputNumber min={1} style={{ width: '100%' }} formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} />
             </Form.Item>
-          )}
+          </Col>
+          <Col span={12}>
+            <Form.Item name="paymentDate" label="Date received" rules={[{ required: true }]}>
+              <DatePicker style={{ width: '100%' }} disabledDate={(d) => d && d.isAfter(dayjs().endOf('day'))} />
+            </Form.Item>
+          </Col>
+        </Row>
 
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item label="Currency" name="currency">
-                <Select>
-                  <Option value="KES">KES</Option>
-                  <Option value="USD">USD</Option>
-                  <Option value="EUR">EUR</Option>
-                </Select>
+        {surplus > 0 && (
+          <Alert style={{ marginBottom: 16 }} type="info" showIcon message={`${money(surplus)} more than is owed. It will be kept as credit and used on the next invoice.`} />
+        )}
+
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item name="paymentMethod" label="Method" rules={[{ required: true }]}>
+              <Select>
+                <Option value="mpesa">M-Pesa</Option>
+                <Option value="cash">Cash</Option>
+                <Option value="bank_transfer">Bank transfer</Option>
+                <Option value="cheque">Cheque</Option>
+                <Option value="card">Card</Option>
+                <Option value="other">Other</Option>
+              </Select>
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            {paymentMethod === 'mpesa' && (
+              <Form.Item name="mpesaCode" label="M-Pesa code" rules={[{ required: true, message: 'Enter the M-Pesa transaction code' }]} normalize={(v) => v?.toUpperCase().trim()}>
+                <Input placeholder="e.g. SFL2XXXXXX" maxLength={20} />
               </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item label="Period Covered" name="periodCovered">
-                <Input placeholder="e.g., 2026-04" />
+            )}
+            {paymentMethod === 'bank_transfer' && (
+              <Form.Item name="bankReference" label="Bank reference">
+                <Input />
               </Form.Item>
-            </Col>
-          </Row>
+            )}
+            {paymentMethod === 'cheque' && (
+              <Form.Item name="chequeNumber" label="Cheque number">
+                <Input />
+              </Form.Item>
+            )}
+          </Col>
+        </Row>
 
-          {selectedInvoice && (
-            <div style={{ marginBottom: 16 }}>
-              <Text type="secondary">
-                Invoice: {selectedInvoice.invoiceNumber} | 
-                Total: KES {selectedInvoice.totalAmount.toLocaleString()} | 
-                Paid: KES {selectedInvoice.paidAmount.toLocaleString()} | 
-                Balance: KES {selectedInvoice.balance.toLocaleString()}
-              </Text>
-            </div>
-          )}
-
-          <Form.Item label="Notes" name="notes">
-            <TextArea rows={3} placeholder="Additional payment notes" />
-          </Form.Item>
-
-          <Form.Item label="Status" name="status" initialValue="confirmed">
-            <Select>
-              <Option value="pending">Pending</Option>
-              <Option value="confirmed">Confirmed</Option>
-              <Option value="reversed">Reversed</Option>
-            </Select>
-          </Form.Item>
-        </Form>
-
-        <div style={{ marginTop: 24, textAlign: 'right' }}>
-          <Button onClick={onCancel} style={{ marginRight: 8 }}>
-            Cancel
-          </Button>
-          <Button type="primary" onClick={handleSubmit}>
-            {edit ? 'Update Payment' : 'Record Payment'}
-          </Button>
-        </div>
-      </div>
+        <Form.Item name="notes" label="Notes">
+          <TextArea rows={2} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 };

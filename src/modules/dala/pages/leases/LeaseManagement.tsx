@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Drawer, Tabs, Modal, InputNumber, Form, Upload } from 'antd';
+import { Drawer, Tabs, Modal, InputNumber, Form, Upload, Switch } from 'antd';
 import {
   Table,
   Button,
@@ -32,7 +32,9 @@ import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query';
 import { useDalaProperties } from '@dala/hooks/useDalaQueries';
 import dayjs from 'dayjs';
 import AddEditLeaseModal from './components/AddEditLeaseModal';
+import LeaseActions from './components/LeaseActions';
 import { createLease, updateLease, fetchLeases, generateBulkInvoices } from '@services/dala';
+import { getDalaShopId } from '../../services/client';
 
 const { Search } = Input;
 const { Option } = Select;
@@ -43,11 +45,12 @@ const LeaseManagement: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: propertiesData } = useDalaProperties();
-  const shopId = localStorage.getItem('shop_id') || '678409b73f1321be48285b3f';
+  const shopId = getDalaShopId();
 
   const { data: leasesData, isLoading, refetch } = useQuery({
     queryKey: ['dala-leases', shopId],
-    queryFn: () => fetchLeases({ shop_id: shopId }),
+    queryFn: () => fetchLeases({ shop_id: shopId, limit: 500 }),
+    enabled: !!shopId,
   });
 
   const leases = leasesData?.data || [];
@@ -84,13 +87,15 @@ const LeaseManagement: React.FC = () => {
 
   const generateInvoicesMutation = useMutation({
     mutationFn: generateBulkInvoices,
-    onSuccess: () => {
-      message.success('Invoices generated successfully');
+    onSuccess: (res: any) => {
+      const created = res?.created || 0;
+      const failed = res?.errors?.length || 0;
+      if (created) message.success(`${created} invoice(s) created`);
+      else message.info('No leases were due for billing in that period');
+      if (failed) message.warning(`${failed} lease(s) could not be billed: ${res.errors[0]?.message || ''}`);
       setInvoiceModalVisible(false);
       invoiceForm.resetFields();
-    },
-    onError: (error: any) => {
-      message.error(error?.response?.data?.error || 'Failed to generate invoices');
+      ['dala-rent-invoices', 'dala-leases'].forEach((k) => queryClient.invalidateQueries([k]));
     },
   });
 
@@ -210,7 +215,7 @@ const LeaseManagement: React.FC = () => {
       title: 'Actions',
       key: 'actions',
       render: (_: any, record: any) => (
-        <Space>
+        <Space onClick={(e) => e.stopPropagation()}>
           <Tooltip title="View Details">
             <Button
               type="link"
@@ -228,6 +233,7 @@ const LeaseManagement: React.FC = () => {
               onClick={() => handleEditLease(record)}
             />
           </Tooltip>
+          <LeaseActions lease={record} onChanged={(l) => { if (l && selectedLease?._id === l._id) setSelectedLease(l); }} />
         </Space>
       ),
     },
@@ -487,22 +493,23 @@ const LeaseManagement: React.FC = () => {
         <Form
           form={invoiceForm}
           layout="vertical"
+          initialValues={{ periodEnd: dayjs().endOf('month'), issue: true }}
           onFinish={(values) => {
             generateInvoicesMutation.mutate({
               propertyId: values.propertyId,
-              periodStart: values.periodStart.format('YYYY-MM-DD'),
               periodEnd: values.periodEnd.format('YYYY-MM-DD'),
-              dueDate: values.dueDate.format('YYYY-MM-DD'),
+              issue: values.issue,
               shop_id: shopId,
             });
           }}
         >
-          <Form.Item
-            label="Property"
-            name="propertyId"
-            rules={[{ required: true, message: 'Please select a property' }]}
-          >
-            <Select placeholder="Select property">
+          <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
+            Raises every rent invoice that active leases owe for periods starting on or before the date below,
+            using each lease's rent, frequency, due day, escalations, service charge and unbilled meter readings.
+            Periods already invoiced are skipped, so running it twice is safe.
+          </Text>
+          <Form.Item label="Property" name="propertyId" extra="Leave empty for all properties in this branch">
+            <Select placeholder="All properties" allowClear>
               {propertiesData && propertiesData.map((property) => (
                 <Option key={property._id} value={property._id}>
                   {property.name}
@@ -511,25 +518,14 @@ const LeaseManagement: React.FC = () => {
             </Select>
           </Form.Item>
           <Form.Item
-            label="Period Start"
-            name="periodStart"
-            rules={[{ required: true, message: 'Please select period start date' }]}
-          >
-            <DatePicker style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            label="Period End"
+            label="Bill periods starting up to"
             name="periodEnd"
-            rules={[{ required: true, message: 'Please select period end date' }]}
+            rules={[{ required: true, message: 'Pick a date' }]}
           >
             <DatePicker style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item
-            label="Due Date"
-            name="dueDate"
-            rules={[{ required: true, message: 'Please select due date' }]}
-          >
-            <DatePicker style={{ width: '100%' }} />
+          <Form.Item label="Issue them now (otherwise saved as drafts)" name="issue" valuePropName="checked">
+            <Switch />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={generateInvoicesMutation.isLoading} block>
@@ -550,7 +546,16 @@ const LeaseManagement: React.FC = () => {
         {selectedLease && (
           <>
             {/* Lease Summary */}
-            <Card title="Lease Summary" style={{ marginBottom: 16 }}>
+            <Card
+              title="Lease Summary"
+              style={{ marginBottom: 16 }}
+              extra={(
+                <Space>
+                  <Button size="small" onClick={() => navigate(`${window.location.pathname.startsWith('/admin') ? '/admin' : ''}/dala/leases/${selectedLease._id}`)}>Invoices & payments</Button>
+                  <LeaseActions lease={selectedLease} asButton onChanged={(l) => l && setSelectedLease(l)} />
+                </Space>
+              )}
+            >
               <Row gutter={[16, 16]}>
                 <Col span={12}>
                   <Text strong>Property:</Text> {selectedLease.property?.name || '-'}
@@ -575,6 +580,12 @@ const LeaseManagement: React.FC = () => {
                 </Col>
                 <Col span={12}>
                   <Text strong>Payment Frequency:</Text> {selectedLease.rentFrequency || '-'}
+                </Col>
+                <Col span={12}>
+                  <Text strong>M-Pesa account no.:</Text> <Text copyable>{selectedLease.accountNumber || '-'}</Text>
+                </Col>
+                <Col span={12}>
+                  <Text strong>Credit on account:</Text> KES {(selectedLease.creditBalance || 0).toLocaleString()}
                 </Col>
               </Row>
             </Card>
@@ -708,9 +719,7 @@ const LeaseManagement: React.FC = () => {
           layout="vertical"
           initialValues={{
             depositAmount: selectedLease?.depositAmount || 0,
-            depositPaid: selectedLease?.depositPaid || 0,
-            depositRefunded: selectedLease?.depositRefunded || 0,
-            depositDeductions: selectedLease?.depositDeductions || 0,
+            depositNotes: selectedLease?.depositNotes || '',
           }}
           onFinish={(values) => {
             updateMutation.mutate({ id: selectedLease?._id, data: values });
@@ -718,17 +727,14 @@ const LeaseManagement: React.FC = () => {
             depositForm.resetFields();
           }}
         >
-          <Form.Item name="depositAmount" label="Deposit Amount">
-            <InputNumber style={{ width: '100%' }} />
+          <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+            Deposit paid comes from payments recorded as "Deposit" on the Rent page. Deductions and refunds are recorded with Move out.
+          </Text>
+          <Form.Item name="depositAmount" label="Deposit required (KES)">
+            <InputNumber min={0} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="depositPaid" label="Deposit Paid">
-            <InputNumber style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item name="depositRefunded" label="Deposit Refunded">
-            <InputNumber style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item name="depositDeductions" label="Deposit Deductions">
-            <InputNumber style={{ width: '100%' }} />
+          <Form.Item name="depositNotes" label="Notes">
+            <Input.TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>

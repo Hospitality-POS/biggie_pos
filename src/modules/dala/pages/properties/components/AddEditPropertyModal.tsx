@@ -105,6 +105,14 @@ const normalizePropertyType = (value: string): string => {
   return PROPERTY_TYPE_ALIASES[lower] ?? lower;
 };
 
+// Which unit editor a property type uses: plots for land-like types, blocks/floors/units for the rest.
+// Lets types made on the Property Types page (bungalow, commercial, ...) take units too.
+const unitLayoutFor = (value: string): string => {
+  const t = normalizePropertyType(value);
+  if (!t) return '';
+  return /land|plot|parcel|farm|acre|shamba/.test(t) ? 'land' : 'apartment';
+};
+
 // Helper function to format undefined values with user-friendly messages
 const formatFieldValue = (value: any, fieldName: string): string => {
   if (value === undefined || value === null || value === '') {
@@ -154,10 +162,10 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
     (Array.isArray(propertyTypesResponse) ? propertyTypesResponse : []);
 
   // Normalize option values to lowercase slugs for reliable comparison
-  const propertyTypeOptions = propertyTypesList.map((pt: any) => ({
-    label: pt.name,
-    value: normalizePropertyType(pt.slug || pt._id),
-  }));
+  // A branch's own type and a shared one can have the same slug; list each slug once
+  const propertyTypeOptions = Array.from(
+    new Map(propertyTypesList.map((pt: any) => [normalizePropertyType(pt.slug || pt._id), pt.name])).entries()
+  ).map(([value, name]) => ({ label: name as string, value }));
 
   const [phases, setPhases] = useState<Phase[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -169,7 +177,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
 
   // Always store propertyType as normalized lowercase
   const [propertyType, setPropertyType] = useState<string>(
-    edit && data ? normalizePropertyType(data.propertyType) : ''
+    edit && data ? unitLayoutFor(data.propertyType) : ''
   );
 
   // Property purpose: sale, lease, or rent
@@ -270,7 +278,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
             setUnits(draftData.units || []);
             setBlocks(draftData.blocks || []);
             setFloors(draftData.floors || []);
-            setPropertyType(draftData.propertyType || '');
+            setPropertyType(unitLayoutFor(draftData.propertyType || ''));
             setPropertyPurpose(draftData.propertyPurpose || 'sale');
             setCurrentPhase(draftData.currentPhase || '');
            // message.info('Draft loaded from previous session');
@@ -464,6 +472,8 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
         propertyType: normalizePropertyType(data.propertyType || ''),
         propertyPurpose: data.purpose || data.propertyPurpose || 'sale',
         status: data.status || 'available',
+        owner: data.owner || {},
+        managementFeePercent: data.managementFeePercent || 0,
         // Map location object to form fields
         address: formatFieldValue(data.location?.description || data.location?.name, 'address'),
         county: formatFieldValue(data.location?.name, 'county'),
@@ -572,7 +582,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
         setCurrentPhase('');
       }
       // ✅ Normalize when loading from edit data
-      setPropertyType(normalizePropertyType(data.propertyType || ''));
+      setPropertyType(unitLayoutFor(data.propertyType || ''));
       // ✅ Set property purpose from API data
       setPropertyPurpose(data.purpose || data.propertyPurpose || 'sale');
     }
@@ -950,7 +960,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
   };
 
   const validateBeforeSubmit = () => {
-    const resolvedType = normalizePropertyType(formRef.getFieldValue('propertyType') || propertyType);
+    const resolvedType = unitLayoutFor(formRef.getFieldValue('propertyType') || propertyType);
     
     // Only require phases for sale properties
     if (propertyPurpose === 'sale' && phases.length === 0) { 
@@ -1860,7 +1870,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
       await formRef.validateFields(['name', 'propertyType', 'status', 'address', 'county', 'constituency', 'propertyManager']);
       // Sync propertyType state from form in case onChange didn't fire
       const formPropertyType = formRef.getFieldValue('propertyType');
-      if (formPropertyType) setPropertyType(normalizePropertyType(formPropertyType));
+      if (formPropertyType) setPropertyType(unitLayoutFor(formPropertyType));
       setCurrentStep(1);
     } catch {
       message.error('Please fill in all required fields before continuing');
@@ -1884,6 +1894,8 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
             county: data.location?.name || data.location?.county || '',
             constituency: data.location?.constituency || '',
             propertyManager: data.propertyManager?._id || data.propertyManager || '',
+            owner: data.owner || {},
+            managementFeePercent: data.managementFeePercent || 0,
           } : {
             totalUnits: 1,
             phaseActive: false,
@@ -1906,6 +1918,8 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
             location: { address: values.address, county: values.county, constituency: values.constituency },
             propertyManager: values.propertyManager.value || values.propertyManager,
             shop_id: currentShopId,
+            ...(values.owner ? { owner: values.owner } : {}),
+            ...(values.managementFeePercent !== undefined ? { managementFeePercent: values.managementFeePercent } : {}),
             phases: phases.map(phase => ({
               _id: phase._id,
               name: phase.name,
@@ -1973,7 +1987,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
             })
           };
 
-          const resolvedType = normalizePropertyType(formRef.getFieldValue('propertyType') || propertyType);
+          const resolvedType = unitLayoutFor(formRef.getFieldValue('propertyType') || propertyType);
           if (resolvedType === 'apartment') {
             formData.blocks = blocks.map(block => ({
               _id: block._id,
@@ -2151,7 +2165,7 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
                         : propertyTypeOptions.length === 0
                           ? 'No types found'
                           : 'Select property type',
-                      onChange: (value) => setPropertyType(normalizePropertyType(value)),
+                      onChange: (value) => setPropertyType(unitLayoutFor(value as string)),
                     }}
                   />
                 </Col>
@@ -2245,6 +2259,21 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
               />
             </Col>
           </Row>
+          {(propertyPurpose === 'lease' || propertyPurpose === 'rent') && (<>
+          <Divider orientation="left" plain>Landlord (for owner statements)</Divider>
+          <Row gutter={16}>
+            <Col span={12}><ProFormText name={['owner', 'name']} label="Owner name" placeholder="Leave empty if you own it" /></Col>
+            <Col span={12}><ProFormText name={['owner', 'phone']} label="Owner phone" /></Col>
+            <Col span={12}><ProFormText name={['owner', 'email']} label="Owner email" /></Col>
+            <Col span={12}><ProFormText name={['owner', 'kraPin']} label="Owner KRA PIN" /></Col>
+            <Col span={12}><ProFormText name={['owner', 'bankName']} label="Bank" /></Col>
+            <Col span={12}><ProFormText name={['owner', 'bankAccount']} label="Bank account" /></Col>
+            <Col span={12}><ProFormText name={['owner', 'mpesaNumber']} label="M-Pesa number for remittance" /></Col>
+            <Col span={12}>
+              <ProFormDigit name="managementFeePercent" label="Management fee (% of rent collected)" min={0} max={100} fieldProps={{ precision: 2 }} />
+            </Col>
+          </Row>
+          </>)}
         </div>
 
         {/* ── Step 2: Units & Pricing ── */}
@@ -2273,13 +2302,13 @@ const AddEditPropertyModal: React.FC<AddEditPropertyModalProps> = ({ edit, actio
             <Divider orientation="left">
               <Space>
                 <HomeOutlined />
-                {normalizePropertyType(formRef.getFieldValue('propertyType') || propertyType) === 'land' ? 'Land Plots' : 'Property Units'}
+                {unitLayoutFor(formRef.getFieldValue('propertyType') || propertyType) === 'land' ? 'Land Plots' : 'Property Units'}
                 {units.length > 0 && <Tag color="blue">{units.length} units added</Tag>}
               </Space>
             </Divider>
 
             {(() => {
-              const resolvedType = normalizePropertyType(
+              const resolvedType = unitLayoutFor(
                 formRef.getFieldValue('propertyType') || propertyType
               );
               if (resolvedType === 'apartment') {

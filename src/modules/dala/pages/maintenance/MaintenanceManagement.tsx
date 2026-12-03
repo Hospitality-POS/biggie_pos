@@ -53,6 +53,7 @@ import {
 } from '@services/dala';
 import { fetchAllUsersList } from '@services/users';
 import { fetchProperties } from '@services/dala';
+import { getDalaShopId } from '../../services/client';
 import { fetchAllCustomers } from '@services/customers';
 
 const { RangePicker } = DatePicker;
@@ -86,7 +87,7 @@ const priorityColor = (priority?: string) => {
 
 const MaintenanceManagement: React.FC = () => {
   const queryClient = useQueryClient();
-  const shopId = localStorage.getItem('shop_id') || '678409b73f1321be48285b3f';
+  const shopId = getDalaShopId();
   const [activeTab, setActiveTab] = useState('all');
   const [filters, setFilters] = useState<any>({ page: 1, limit: 20 });
   const [modalVisible, setModalVisible] = useState(false);
@@ -817,6 +818,7 @@ const MaintenanceManagement: React.FC = () => {
           <Form.Item name="receiptUrl" label="Receipt URL"><Input /></Form.Item>
           <Form.Item name="paidDate" label="Paid Date"><DatePicker style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="paid" label="Paid" initialValue={true}><Select options={[{ value: true, label: 'Paid' }, { value: false, label: 'Unpaid' }]} /></Form.Item>
+          <Form.Item name="paymentMethod" label="Paid with" initialValue="Cash" extra="With Pesa on, paid costs are recorded as expenses from this account; unpaid ones go to accounts payable."><Select options={[{ value: 'Cash', label: 'Cash' }, { value: 'M-Pesa', label: 'M-Pesa' }, { value: 'Bank Transfer', label: 'Bank transfer' }, { value: 'Cheque', label: 'Cheque' }]} /></Form.Item>
         </Form>
       </Modal>
 

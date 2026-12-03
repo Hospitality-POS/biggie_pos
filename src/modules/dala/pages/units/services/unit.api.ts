@@ -8,6 +8,12 @@ export interface FetchUnitsParams {
   floor_id?: string;
   status?: string;
   type?: string;
+  unitType?: string;
+  shop_id?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+  withProperty?: boolean;
 }
 
 export const fetchUnits = async (params?: FetchUnitsParams) => {

@@ -239,6 +239,7 @@ const LeaseManagement = lazyWithReload(() => import("src/modules/dala/pages/leas
 const LeaseDetail = lazyWithReload(() => import("src/modules/dala/pages/leases/LeaseDetail"));
 const RentCollection = lazyWithReload(() => import("src/modules/dala/pages/rent/RentCollection"));
 const MaintenanceManagement = lazyWithReload(() => import("src/modules/dala/pages/maintenance/MaintenanceManagement"));
+const DalaReports = lazyWithReload(() => import("src/modules/dala/pages/reports/Reports"));
 
 // ─── Bandu HR Module (Modular Feature Slice) ──────────────────────────────────
 const BanduHRDashboard = lazyWithReload(() => import("@modules/bandu/pages/dashboard/BanduHRDashboard"));
@@ -808,6 +809,8 @@ const routes = sentryCreateBrowserRouter(
             element={dalaPage(RentCollection, "DALA_RENT_COLLECTION_VIEW")} />
           <Route path="maintenance" errorElement={<NotFound />}
             element={dalaPage(MaintenanceManagement, "DALA_MAINTENANCE_VIEW")} />
+          <Route path="reports" errorElement={<NotFound />}
+            element={dalaPage(DalaReports, "DALA_REPORTS_VIEW")} />
         </Route>
 
         {/* ── Bandu HR — shop level (/hr/...) ─────────────────────────────────
@@ -1122,6 +1125,8 @@ const routes = sentryCreateBrowserRouter(
             element={dalaAdminPage(RentCollection, "DALA_RENT_COLLECTION_VIEW")} />
           <Route path="maintenance" errorElement={<NotFound />}
             element={dalaAdminPage(MaintenanceManagement, "DALA_MAINTENANCE_VIEW")} />
+          <Route path="reports" errorElement={<NotFound />}
+            element={dalaAdminPage(DalaReports, "DALA_REPORTS_VIEW")} />
         </Route>
 
         {/* ── Bandu HR — admin level (/admin/hr/...) ─────────────────────────
