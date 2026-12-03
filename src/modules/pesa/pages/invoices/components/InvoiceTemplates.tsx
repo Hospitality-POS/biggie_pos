@@ -953,15 +953,22 @@ export const ServicesBanner = ({ sys }: { sys: SystemDetails }) => {
 // and PDF capture include the watermark layer.
 // Narrow the payment details to the option chosen on the invoice: one bank
 // (its text as saved on the invoice) or only the M-Pesa till / paybill.
-// Invoices without a choice print everything from System Setup, as before.
+// Invoices without a specific choice (older invoices default to "all") print
+// only the first bank from System Setup, never a stack of every bank.
 export const sysForInvoice = (sys: SystemDetails, inv: InvoiceForPrint): SystemDetails => {
     const pd = inv?.payment_details;
     if (pd?.mode === "bank" && pd.bank_text) {
         return { ...sys, bank_details: [pd.bank_text], TILL_NO: "", Paybill_bs: undefined, Paybill_ac: undefined };
     }
     if (pd?.mode === "mpesa") return { ...sys, bank_details: [] };
-    return sys;
+    const firstBank = (sys.bank_details || []).find((b) => String(b || "").trim());
+    return { ...sys, bank_details: firstBank ? [firstBank] : [] };
 };
+
+// Status to show for an invoice. One saved as "Overdue" while its due date is
+// still today (or later) is on time, so it reads "Pending".
+export const displayStatus = (status?: string, dueDate?: string | Date | null): string | undefined =>
+    status === "Overdue" && dueDate && !dayjs(dueDate).isBefore(dayjs(), "day") ? "Pending" : status;
 
 const withInvoiceExtras = (
     Inner: React.ForwardRefExoticComponent<SharedProps & React.RefAttributes<HTMLDivElement>>,
@@ -969,7 +976,11 @@ const withInvoiceExtras = (
 ) => {
     const Wrapped = React.forwardRef<HTMLDivElement, SharedProps>((props, ref) => (
         <div ref={ref} style={{ position: "relative", width: "100%", maxWidth: 730, background: "#fff" }}>
-            <Inner {...props} sys={sysForInvoice(props.sys, props.inv)} />
+            <Inner
+                {...props}
+                inv={{ ...props.inv, status: displayStatus(props.inv?.status, props.inv?.due_date) }}
+                sys={sysForInvoice(props.sys, props.inv)}
+            />
             <InvoiceWatermark sys={props.sys} />
         </div>
     ));

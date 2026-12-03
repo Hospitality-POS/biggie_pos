@@ -26,7 +26,7 @@ import { generateTaxInvoice } from "@services/accounting/digiTax";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import useSystemDetails from "@hooks/useSystemDetails";
 import { useTenantModules } from "@hooks/useTenantModules";
-import { Template6Clean } from "./InvoiceTemplates";
+import { Template6Clean, displayStatus } from "./InvoiceTemplates";
 import ManualInvoiceModal from "./ManualInvoiceModal";
 import EditInvoiceNumberModal from "./EditInvoiceNumberModal";
 import NoteDetailDrawer from "../NoteDetailDrawer";
@@ -1083,14 +1083,12 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
       title: "Due Date", dataIndex: "due_date", hideInSearch: true, valueType: "dateTime",
       render: (_, record: any) => {
         const text = record.due_date;
-        console.log('Due Date text:', text, 'type:', typeof text);
         if (!text) return <Text style={{ color: C.subText }}>—</Text>;
         
         const date = dayjs(text);
-        console.log('Due Date parsed:', date, 'isValid:', date.isValid());
         if (!date.isValid()) return <Text style={{ fontSize: 12, color: C.subText }}>Invalid date</Text>;
         
-        const isOverdue = dayjs().isAfter(date) && record.status !== "Draft" && record.amount_due > 0;
+        const isOverdue = dayjs().isAfter(date, "day") && record.status !== "Draft" && record.amount_due > 0;
         return (
           <Text style={{ fontSize: 12, color: isOverdue ? C.red : C.subText }}>
             {date.format("DD MMM YYYY")}
@@ -1108,11 +1106,11 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
         const date = dayjs(text);
         if (!date.isValid()) return <Text style={{ color: C.subText }}>—</Text>;
 
-        if (!isPayable(record) || record.amount_due <= 0 || !dayjs().isAfter(date)) {
+        if (!isPayable(record) || record.amount_due <= 0 || !dayjs().isAfter(date, "day")) {
           return <Text style={{ color: C.subText }}>—</Text>;
         }
 
-        const days = dayjs().diff(date, "day");
+        const days = dayjs().startOf("day").diff(date.startOf("day"), "day");
         return (
           <Text style={{ fontSize: 12, color: C.red, fontWeight: 600 }}>
             {days} {days === 1 ? "day" : "days"}
@@ -1327,7 +1325,10 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
           // pages it client-side and the summary cards total it
           try {
             const data = await getAllInvoices({ ...filterParams, shop_id: shopId });
-            const rows = Array.isArray(data) ? data : [];
+            // Invoices saved as "Overdue" while still due today are on time
+            const rows = (Array.isArray(data) ? data : []).map((r: any) => ({
+              ...r, status: displayStatus(r.status, r.due_date),
+            }));
             setLoadedInvoices(rows);
             return { data: rows, success: true, total: rows.length };
           } catch {

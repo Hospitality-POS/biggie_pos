@@ -216,7 +216,7 @@ const ManualInvoiceModal: React.FC<Props> = ({ open, onClose, onSuccess, invoice
     const savedBankMissing = !!savedBankText && !bankTexts.includes(savedBankText);
     const firstLine = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2).join(" · ");
     const paymentOptions = [
-        { value: "all", label: "All payment details (every bank + M-Pesa)" },
+        { value: "all", label: "Default payment details (first bank + M-Pesa)" },
         ...bankTexts.map((t, i) => ({ value: `bank:${i}`, label: `Bank — ${firstLine(t)}` })),
         ...(savedBankMissing ? [{ value: "bank:saved", label: `Bank — ${firstLine(savedBankText!)} (as saved)` }] : []),
         ...(mpesaLabel ? [{ value: "mpesa", label: mpesaLabel }] : []),
