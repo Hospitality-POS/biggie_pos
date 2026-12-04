@@ -15,6 +15,7 @@ import Departments from "./Departments";
 import { usePrimaryColor } from "@context/PrimaryColorContext";
 import { getPrimaryColor } from "../../../utils/getPrimaryColor";
 import { HScroll } from "@modules/mteja/pages/omnichannel/shared/ui";
+import { useTenantModules } from "@hooks/useTenantModules";
 
 const { Text } = Typography;
 
@@ -35,14 +36,23 @@ function UsersMainSettings() {
   const rawPrimary = usePrimaryColor();
   const primary = typeof rawPrimary === "string" && rawPrimary ? rawPrimary : getPrimaryColor();
   const [activeTab, setActiveTab] = useState<TabKey>("users");
+  // Departments belong to Bandu (HR & payroll): hide the tab without it
+  const { hasHR } = useTenantModules();
 
-  const NAV_TABS: { key: TabKey; label: string; hint: string; icon: React.ReactNode }[] = [
+  const ALL_TABS: { key: TabKey; label: string; hint: string; icon: React.ReactNode }[] = [
     { key: "users", label: "Staff", hint: "Add people, set their role, branch and status", icon: <UserOutlined /> },
     { key: "roles", label: "Roles", hint: "Create roles such as cashier, waiter or manager", icon: <SafetyCertificateOutlined /> },
     { key: "permissions", label: "Permissions", hint: "Choose exactly what each role can see and do", icon: <LockOutlined /> },
     { key: "departments", label: "Departments", hint: "Group staff into teams", icon: <ApartmentOutlined /> },
   ];
-  const active = NAV_TABS.find((t) => t.key === activeTab)!;
+  const NAV_TABS = ALL_TABS.filter((t) => t.key !== "departments" || hasHR);
+
+  // Bandu switched off while Departments was open: go back to Staff
+  useEffect(() => {
+    if (activeTab === "departments" && !hasHR) setActiveTab("users");
+  }, [hasHR, activeTab]);
+
+  const active = NAV_TABS.find((t) => t.key === activeTab) || NAV_TABS[0];
 
   return (
     <div style={{ padding: isMobile ? "0 0 80px" : 0 }}>
@@ -129,7 +139,7 @@ function UsersMainSettings() {
           {activeTab === "users" && <UsersTable />}
           {activeTab === "roles" && <RoleSettings />}
           {activeTab === "permissions" && <PermissionSettings />}
-          {activeTab === "departments" && <Departments />}
+          {activeTab === "departments" && hasHR && <Departments />}
         </div>
       </div>
     </div>

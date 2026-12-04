@@ -10,9 +10,11 @@ import {
   Input,
   InputNumber,
   Row,
+  Segmented,
   Select,
   Skeleton,
   Space,
+  Switch,
   Typography,
   Upload,
   message,
@@ -183,10 +185,23 @@ const FieldGroup: React.FC<{ title: string; hint?: string; children: React.React
 );
 
 // ── How staff sign in ─────────────────────────────────────────────────────────
-// Duka (POS) staff use a 4-digit PIN. When Duka isn't active (Mteja, Pesa,
-// Bandu, Dala only) they sign in with email + password, and the username is
-// their email.
-type LoginMode = "pin" | "password";
+// PIN: a 4-digit PIN for the POS (and username for the dashboard).
+// Password: email + password; the username is their email.
+// OTP: email only; a one-time code is emailed each time they sign in.
+// A new staff member defaults to PIN when Duka (POS) is active, else password.
+type LoginMode = "pin" | "password" | "otp";
+
+const LOGIN_MODE_OPTIONS: { value: LoginMode; label: string }[] = [
+  { value: "pin", label: "PIN" },
+  { value: "password", label: "Password" },
+  { value: "otp", label: "OTP (email code)" },
+];
+
+const LOGIN_MODE_HINT: Record<LoginMode, string> = {
+  pin: "They sign in with a 4-digit PIN on the POS, or their username on the dashboard",
+  password: "They sign in to the dashboard with their email and password",
+  otp: "They sign in with their email; a one-time code is emailed to them each time",
+};
 
 // Random credentials from the browser's crypto RNG. The API still rejects a
 // PIN another staff member already uses — generate again if that happens.
@@ -200,7 +215,7 @@ const randomPin = () => String(randomInt(10000)).padStart(4, "0");
 const PASSWORD_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
 const randomPassword = (length = 10) =>
   Array.from({ length }, () => PASSWORD_CHARS[randomInt(PASSWORD_CHARS.length)]).join("");
-const getLoginMode = (): LoginMode => {
+const getDefaultLoginMode = (): LoginMode => {
   try {
     const tenant = JSON.parse(localStorage.getItem("tenant") || "null");
     return tenant?.pos_integration?.enabled === true ? "pin" : "password";
@@ -209,9 +224,19 @@ const getLoginMode = (): LoginMode => {
   }
 };
 
+// The sign-in method an existing staff member was set up with
+const getUserLoginMode = (user: any): LoginMode => {
+  const preferred = user?.preferredAuthMethod;
+  if (preferred === "pin" || preferred === "password" || preferred === "otp") return preferred;
+  if (user?.passwordEnabled) return "password";
+  if (user?.otpEnabled) return "otp";
+  return getDefaultLoginMode();
+};
+
 // ── All staff fields — used by the desktop modal and the mobile sheet ──────────
 const StaffFields: React.FC<{
   loginMode: LoginMode;
+  onLoginModeChange: (mode: LoginMode) => void;
   isEdit: boolean;
   isMobile: boolean;
   isAdmin: boolean;
@@ -226,6 +251,8 @@ const StaffFields: React.FC<{
   userRoles: any[];
   handleShopChange: (id: string) => void;
   showCategories: boolean;
+  limitCategories: boolean;
+  onLimitCategoriesChange: (limit: boolean) => void;
   categoriesLoading: boolean;
   categoriesData: any[];
   selectedCategories: string[];
@@ -294,101 +321,113 @@ const StaffFields: React.FC<{
         </Row>
       </FieldGroup>
 
-      {p.loginMode === "pin" ? (
-        <FieldGroup title="Login details" hint="Used to sign in to the POS and the dashboard">
-          <Row gutter={16}>
-            <Col span={span}>
-              <Form.Item name="username" label={label("Username")} rules={[{ required: true, message: "Choose a username" }]} {...item}>
-                <Input placeholder="e.g. mercy" autoComplete="off" />
-              </Form.Item>
-            </Col>
-            <Col span={span}>
-              <Form.Item
-                name="email"
-                label={label("Email")}
-                rules={[{ required: true, pattern: /^\S+@\S+\.\S+$/, message: "Enter a valid email" }]}
-                {...item}
-              >
-                <Input placeholder="name@example.com" autoComplete="off" />
-              </Form.Item>
-            </Col>
-            <Col span={span}>
-              <Form.Item
-                name="pin"
-                label={labelWithGenerate("4-digit PIN", generatePin)}
-                tooltip="Used for quick sign-in on the POS"
-                rules={[{ required: true, pattern: /^[0-9]{4}$/, message: "The PIN must be 4 digits" }]}
-                {...item}
-              >
-                <Input.Password
-                  placeholder="••••" maxLength={4} inputMode="numeric" autoComplete="new-password"
-                  visibilityToggle={{ visible: pinVisible, onVisibleChange: setPinVisible }}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-        </FieldGroup>
-      ) : (
-        <FieldGroup title="Login details" hint="They sign in to the dashboard with their email and password">
-          <Row gutter={16}>
-            <Col span={span}>
-              <Form.Item
-                name="email"
-                label={label("Email")}
-                rules={[{ required: true, pattern: /^\S+@\S+\.\S+$/, message: "Enter a valid email" }]}
-                {...item}
-              >
-                <Input placeholder="name@example.com" autoComplete="off" />
-              </Form.Item>
-            </Col>
-            <Col span={span}>
-              {/* Filled from the email — kept in sync by the parent */}
-              <Form.Item name="username" label={label("Username")} tooltip="Same as their email" {...item}>
-                <Input placeholder="Filled from the email" disabled />
-              </Form.Item>
-            </Col>
-            {!p.isEdit && (
-              <>
-                <Col span={span}>
-                  <Form.Item
-                    name="password"
-                    label={labelWithGenerate("Password", generatePassword)}
-                    rules={[{ required: true, min: 6, message: "At least 6 characters" }]}
-                    {...item}
-                  >
-                    <Input.Password
-                      placeholder="At least 6 characters" autoComplete="new-password"
-                      visibilityToggle={{ visible: passwordVisible, onVisibleChange: setPasswordVisible }}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col span={span}>
-                  <Form.Item
-                    name="confirmPassword"
-                    label={label("Confirm password")}
-                    dependencies={["password"]}
-                    rules={[
-                      { required: true, message: "Re-enter the password" },
-                      ({ getFieldValue }) => ({
-                        validator: (_, value) =>
-                          !value || value === getFieldValue("password")
-                            ? Promise.resolve()
-                            : Promise.reject(new Error("The passwords don't match")),
-                      }),
-                    ]}
-                    {...item}
-                  >
-                    <Input.Password
-                      placeholder="Re-enter the password" autoComplete="new-password"
-                      visibilityToggle={{ visible: passwordVisible, onVisibleChange: setPasswordVisible }}
-                    />
-                  </Form.Item>
-                </Col>
-              </>
-            )}
-          </Row>
-        </FieldGroup>
-      )}
+      <FieldGroup title="Login details" hint={LOGIN_MODE_HINT[p.loginMode]}>
+        {/* How they sign in: chosen when the staff member is created */}
+        {!p.isEdit && (
+          <Form.Item label={label("Sign-in method")} {...item}>
+            <Segmented
+              block={p.isMobile}
+              value={p.loginMode}
+              onChange={(v) => p.onLoginModeChange(v as LoginMode)}
+              options={LOGIN_MODE_OPTIONS}
+            />
+          </Form.Item>
+        )}
+        <Row gutter={16}>
+          {p.loginMode === "pin" ? (
+            <>
+              <Col span={span}>
+                <Form.Item name="username" label={label("Username")} rules={[{ required: true, message: "Choose a username" }]} {...item}>
+                  <Input placeholder="e.g. mercy" autoComplete="off" />
+                </Form.Item>
+              </Col>
+              <Col span={span}>
+                <Form.Item
+                  name="email"
+                  label={label("Email")}
+                  rules={[{ required: true, pattern: /^\S+@\S+\.\S+$/, message: "Enter a valid email" }]}
+                  {...item}
+                >
+                  <Input placeholder="name@example.com" autoComplete="off" />
+                </Form.Item>
+              </Col>
+              <Col span={span}>
+                <Form.Item
+                  name="pin"
+                  label={labelWithGenerate("4-digit PIN", generatePin)}
+                  tooltip="Used for quick sign-in on the POS"
+                  rules={[{ required: true, pattern: /^[0-9]{4}$/, message: "The PIN must be 4 digits" }]}
+                  {...item}
+                >
+                  <Input.Password
+                    placeholder="••••" maxLength={4} inputMode="numeric" autoComplete="new-password"
+                    visibilityToggle={{ visible: pinVisible, onVisibleChange: setPinVisible }}
+                  />
+                </Form.Item>
+              </Col>
+            </>
+          ) : (
+            <>
+              <Col span={span}>
+                <Form.Item
+                  name="email"
+                  label={label("Email")}
+                  tooltip={p.loginMode === "otp" ? "Their sign-in codes are sent here" : undefined}
+                  rules={[{ required: true, pattern: /^\S+@\S+\.\S+$/, message: "Enter a valid email" }]}
+                  {...item}
+                >
+                  <Input placeholder="name@example.com" autoComplete="off" />
+                </Form.Item>
+              </Col>
+              <Col span={span}>
+                {/* Filled from the email — kept in sync by the parent */}
+                <Form.Item name="username" label={label("Username")} tooltip="Same as their email" {...item}>
+                  <Input placeholder="Filled from the email" disabled />
+                </Form.Item>
+              </Col>
+              {p.loginMode === "password" && !p.isEdit && (
+                <>
+                  <Col span={span}>
+                    <Form.Item
+                      name="password"
+                      label={labelWithGenerate("Password", generatePassword)}
+                      rules={[{ required: true, min: 6, message: "At least 6 characters" }]}
+                      {...item}
+                    >
+                      <Input.Password
+                        placeholder="At least 6 characters" autoComplete="new-password"
+                        visibilityToggle={{ visible: passwordVisible, onVisibleChange: setPasswordVisible }}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={span}>
+                    <Form.Item
+                      name="confirmPassword"
+                      label={label("Confirm password")}
+                      dependencies={["password"]}
+                      rules={[
+                        { required: true, message: "Re-enter the password" },
+                        ({ getFieldValue }) => ({
+                          validator: (_, value) =>
+                            !value || value === getFieldValue("password")
+                              ? Promise.resolve()
+                              : Promise.reject(new Error("The passwords don't match")),
+                        }),
+                      ]}
+                      {...item}
+                    >
+                      <Input.Password
+                        placeholder="Re-enter the password" autoComplete="new-password"
+                        visibilityToggle={{ visible: passwordVisible, onVisibleChange: setPasswordVisible }}
+                      />
+                    </Form.Item>
+                  </Col>
+                </>
+              )}
+            </>
+          )}
+        </Row>
+      </FieldGroup>
 
       {(p.isAdmin || p.showBranch) && (
         <FieldGroup title="Role and branch">
@@ -423,10 +462,21 @@ const StaffFields: React.FC<{
         </FieldGroup>
       )}
 
-      {/* Selling categories only matter for Duka (POS) staff */}
-      {p.showCategories && p.loginMode === "pin" && (
-        <FieldGroup title="What they can sell" hint="Leave empty to allow every category in this branch">
-          {p.categoriesLoading ? (
+      {/* Off: they can sell every category in the branch. On: pick the categories */}
+      {p.showCategories && (
+        <FieldGroup title="What they can sell">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
+            <div style={{ minWidth: 0 }}>
+              <Text style={{ fontSize: 12.5, color: C.darkText, display: "block" }}>Limit what they can sell</Text>
+              <Text style={{ fontSize: 12, color: C.subText }}>
+                {p.limitCategories
+                  ? "They can only sell the categories you pick below"
+                  : "They can sell every category in this branch"}
+              </Text>
+            </div>
+            <Switch checked={p.limitCategories} onChange={p.onLimitCategoriesChange} />
+          </div>
+          {!p.limitCategories ? null : p.categoriesLoading ? (
             <Skeleton active paragraph={{ rows: 2 }} title={false} />
           ) : p.categoriesData.length === 0 ? (
             <Empty description="No categories in this branch yet" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ margin: "8px 0 16px" }} />
@@ -436,7 +486,7 @@ const StaffFields: React.FC<{
                 <Text style={{ fontSize: 12, color: p.selectedCategories.length ? C.primary : C.subText, fontWeight: 600 }}>
                   {p.selectedCategories.length
                     ? `${p.selectedCategories.length} of ${p.categoriesData.length} selected`
-                    : "All categories allowed"}
+                    : "Pick at least one category"}
                 </Text>
                 <Space size={4}>
                   <Button size="small" type="link" onClick={() => p.onSelectAllCategories(true)} style={{ padding: "0 4px" }}>
@@ -493,7 +543,10 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
   const { user } = useAppSelector((state) => state.auth);
   const isAdmin = user?.role === "admin";
   const isEditingOwnProfile = edit && data?._id === userId;
-  const loginMode = getLoginMode();
+  // New staff: chosen in the form. Existing staff: the method they were set up with
+  const [loginMode, setLoginMode] = useState<LoginMode>(() =>
+    edit ? getUserLoginMode(data) : getDefaultLoginMode()
+  );
   const queryClient = useQueryClient();
   const location = useLocation();
 
@@ -506,7 +559,8 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
 
-  // Categories state
+  // Categories state — limitCategories off means they can sell everything
+  const [limitCategories, setLimitCategories] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [categoriesData, setCategoriesData] = useState<any[]>([]);
@@ -535,6 +589,8 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
     setSelectedShopId(null);
     setCategoriesData([]);
     setSelectedCategories([]);
+    setLimitCategories(false);
+    setLoginMode(edit ? getUserLoginMode(data) : getDefaultLoginMode());
 
     // For create mode on shop-level route, auto-set shop_id
     if (!edit && isShopLevelStaffManagement && currentShopId) {
@@ -562,6 +618,7 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
     });
 
     if (data?.categories?.length) {
+      setLimitCategories(true);
       setSelectedCategories(
         data.categories.map((c: any) => (typeof c === "string" ? c : c._id))
       );
@@ -613,6 +670,7 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
       setPreviewImage(null);
       setUploadedFile(null);
       setSelectedCategories([]);
+      setLimitCategories(false);
       setSelectedShopId(null);
       setCategoriesData([]);
       onModalClose?.();
@@ -659,18 +717,27 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
     const phoneNumber = getPhoneNumber(values?.phoneNumber);
     const { confirmPassword, ...rest } = values || {};
     const payload: any = { ...rest, phone: phoneNumber };
-    if (loginMode === "password") {
-      // Email + password sign-in: username mirrors the email, and the API
-      // assigns a hidden PIN since these staff don't use the POS
+    if (loginMode === "pin") {
+      if (!edit) payload.preferredAuthMethod = "pin";
+    } else {
+      // Email sign-in (password or OTP): username mirrors the email, and the
+      // API assigns a hidden PIN since these staff don't use the POS PIN pad
       payload.username = values.email;
       delete payload.pin;
       if (!edit) {
-        payload.passwordEnabled = true;
-        payload.preferredAuthMethod = "password";
+        // Only send flags that are on: as form data "false" reads as true
+        if (loginMode === "password") payload.passwordEnabled = true;
+        if (loginMode === "otp") payload.otpEnabled = true;
+        payload.preferredAuthMethod = loginMode;
       }
     }
     if (uploadedFile) payload.imageFile = uploadedFile;
-    if (selectedCategories.length > 0) payload.categories = selectedCategories;
+    if (limitCategories && selectedCategories.length > 0) {
+      payload.categories = selectedCategories;
+    } else if (edit && !limitCategories && data?.categories?.length) {
+      // Limit switched off: clear their category list so they can sell everything
+      payload.categories = [];
+    }
     // Add company code to prevent logout
     const companyCode = localStorage.getItem("companyCode");
     if (companyCode) {
@@ -729,8 +796,18 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
     return true;
   };
 
+  // Limit switched on with nothing picked would quietly allow everything
+  const categoriesValid = () => {
+    if (limitCategories && effectiveShopId && selectedCategories.length === 0) {
+      message.error("Pick at least one category they can sell, or switch off the limit");
+      return false;
+    }
+    return true;
+  };
+
   // ── Desktop onFinish (used by ModalForm) ───────────────────────────────────
   const onFinish = async (values: any) => {
+    if (!categoriesValid()) return false;
     const confirmed = await ShowConfirm({
       title: `${edit ? "Update" : "Add"} ${isProfile ? "profile" : "user"}?`,
       position: true,
@@ -743,6 +820,7 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
   const handleMobileSubmit = async () => {
     try {
       const values = await form.validateFields();
+      if (!categoriesValid()) return;
       const confirmed = await ShowConfirm({
         title: `${edit ? "Update" : "Add"} ${isProfile ? "profile" : "user"}?`,
         position: true,
@@ -770,15 +848,24 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
 
   const watchedName = Form.useWatch("fullname", form);
 
-  // Password sign-in: the username is always the email
+  // Password and OTP sign-in: the username is always the email
   const watchedEmail = Form.useWatch("email", form);
   useEffect(() => {
-    if (loginMode === "password" && open) form.setFieldsValue({ username: watchedEmail || "" });
+    if (loginMode !== "pin" && open) form.setFieldsValue({ username: watchedEmail || "" });
   }, [loginMode, open, watchedEmail, form]);
+
+  const handleLoginModeChange = (mode: LoginMode) => {
+    setLoginMode(mode);
+    // Switching to PIN: clear the email-copied username so they choose one
+    if (mode === "pin" && form.getFieldValue("username") === form.getFieldValue("email")) {
+      form.setFieldsValue({ username: undefined });
+    }
+  };
 
   const fields = (
     <StaffFields
       loginMode={loginMode}
+      onLoginModeChange={handleLoginModeChange}
       isEdit={!!edit}
       isMobile={isMobile}
       isAdmin={isAdmin}
@@ -793,6 +880,8 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
       userRoles={userRoles || []}
       handleShopChange={handleShopChange}
       showCategories={!!effectiveShopId}
+      limitCategories={limitCategories}
+      onLimitCategoriesChange={setLimitCategories}
       categoriesLoading={categoriesLoading}
       categoriesData={categoriesData}
       selectedCategories={selectedCategories}
@@ -828,9 +917,7 @@ const AddEditProUserModal: React.FC<AddEditProUserModalProps> = ({
         <Text style={{ fontSize: 12, color: C.subText, fontWeight: 400 }}>
           {edit
             ? "Update their details, login and access"
-            : loginMode === "pin"
-              ? "They can sign in with their username or PIN"
-              : "They sign in with their email and password"}
+            : "Their details, how they sign in, and what they can sell"}
         </Text>
       </div>
     </div>
