@@ -233,6 +233,9 @@ export interface CartEtimsFields {
   digitax: Record<string, any> | null;
   etims_signed_total: number | null;
   etims_signed_fingerprint: string | null;
+  /** Why the last generate / regenerate failed (kept apart from digitax) */
+  etims_last_error?: string | null;
+  etims_last_error_at?: string | null;
 }
 
 export interface CartEtimsResult extends CartEtimsFields {

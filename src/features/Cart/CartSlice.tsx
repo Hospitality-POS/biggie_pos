@@ -41,6 +41,8 @@ interface CartDetails {
   digitax?: Record<string, any> | null;
   etims_signed_total?: number | null;
   etims_signed_fingerprint?: string | null;
+  etims_last_error?: string | null;
+  etims_last_error_at?: string | null;
   // The API says this company can generate ETRs (tenant eTIMS switched on)
   etims_enabled?: boolean;
 }
@@ -248,6 +250,8 @@ const cartSlice = createSlice({
         digitax: Record<string, any> | null;
         etims_signed_total: number | null;
         etims_signed_fingerprint: string | null;
+        etims_last_error?: string | null;
+        etims_last_error_at?: string | null;
       }>
     ) {
       const { cartId, ...fields } = action.payload;

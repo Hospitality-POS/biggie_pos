@@ -20,7 +20,12 @@ const pick = (r: CartEtimsFields): CartEtimsFields => ({
   digitax: r.digitax ?? null,
   etims_signed_total: r.etims_signed_total ?? null,
   etims_signed_fingerprint: r.etims_signed_fingerprint ?? null,
+  etims_last_error: r.etims_last_error ?? null,
+  etims_last_error_at: r.etims_last_error_at ?? null,
 });
+
+const regenerateFailed = (reason?: string | null) =>
+  `Couldn't regenerate the ETR: ${reason || "DigiTax did not return a reason."} The ETR generated earlier still stands.`;
 
 export interface UseEtimsSigningArgs {
   cartId: string;
@@ -56,7 +61,13 @@ export const useEtimsSigning = ({ cartId, fields, billChanged, onChange }: UseEt
     setBusy(kind);
     setRequestError(null);
     try {
-      onChange(pick(kind === "sign" ? await signCartEtims(cartId, force) : await refreshCartEtims(cartId)));
+      const r = kind === "sign" ? await signCartEtims(cartId, force) : await refreshCartEtims(cartId);
+      onChange(pick(r));
+      // A failed regenerate keeps the earlier ETR, so the reply looks signed:
+      // say that the new one wasn't generated.
+      if (kind === "sign" && "signed" in r && r.signed === false && r.etr_enabled) {
+        setRequestError(regenerateFailed(r.etims_last_error || r.message));
+      }
     } catch (e: any) {
       setRequestError(e?.message || (kind === "sign" ? "Failed to generate the ETR" : "Failed to refresh eTIMS details"));
     } finally {
@@ -99,6 +110,8 @@ export const useEtimsSigning = ({ cartId, fields, billChanged, onChange }: UseEt
     awaitingQr,
     awaitingKra,
     billChanged: signed && billChanged,
+    // A regenerate that failed earlier (e.g. before the modal was reopened)
+    regenerateError: signed && billChanged && fields.etims_last_error ? regenerateFailed(fields.etims_last_error) : null,
     errorText: requestError || (failed ? dt.error_message || "DigiTax did not return a reason." : null),
     sign: (force = false) => run("sign", force),
     refresh: () => run("refresh"),
@@ -189,7 +202,9 @@ export const EtimsSignStatus: React.FC<{ s: EtimsSigning }> = ({ s }) => {
                 The bill changed after its ETR was generated, so the KRA receipt no longer matches it. Use "Regenerate ETR" before printing.
               </div>
             )}
-            {s.requestError && <div style={{ marginTop: 4, color: "#cf1322" }}>{s.requestError}</div>}
+            {(s.requestError || s.regenerateError) && (
+              <div style={{ marginTop: 4, color: "#cf1322" }}>{s.requestError || s.regenerateError}</div>
+            )}
           </div>
         }
       />
