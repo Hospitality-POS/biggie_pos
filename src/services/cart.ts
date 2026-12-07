@@ -225,6 +225,48 @@ export const updateCart = async (
   }
 };
 
+// ==================== KRA eTIMS BILL SIGNING ====================
+
+/** KRA eTIMS fields the API returns for a cart. */
+export interface CartEtimsFields {
+  etr_enabled: boolean;
+  digitax: Record<string, any> | null;
+  etims_signed_total: number | null;
+  etims_signed_fingerprint: string | null;
+}
+
+export interface CartEtimsResult extends CartEtimsFields {
+  signed?: boolean;
+  already_signed?: boolean;
+  message?: string;
+}
+
+/**
+ * Sign the cart's bill on KRA eTIMS (DigiTax). Resolves with the stored eTIMS
+ * fields even when DigiTax fails (HTTP 502) so the caller can show the error
+ * and offer a retry; throws only when nothing was stored (e.g. eTIMS off).
+ */
+export const signCartEtims = async (cartId: string, force = false): Promise<CartEtimsResult> => {
+  try {
+    const response = await axiosInstance.post(`${baseUrl}/cart/sign-etims/${cartId}`, { force });
+    return response.data;
+  } catch (error: any) {
+    const data = error?.response?.data;
+    if (error?.response?.status === 502 && data && "digitax" in data) return data;
+    throw new Error(data?.message || error?.message || "Failed to generate the ETR");
+  }
+};
+
+/** Pull the latest DigiTax data (QR code, receipt number, status) for a signed bill. */
+export const refreshCartEtims = async (cartId: string): Promise<CartEtimsResult> => {
+  try {
+    const response = await axiosInstance.post(`${baseUrl}/cart/refresh-etims/${cartId}`);
+    return response.data;
+  } catch (error: any) {
+    throw new Error(error?.response?.data?.message || error?.message || "Failed to refresh eTIMS details");
+  }
+};
+
 /**
  * Get cart details (includes subscription info if applicable)
  */

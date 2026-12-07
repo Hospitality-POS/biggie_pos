@@ -36,6 +36,13 @@ interface CartDetails {
   createdAt: string;
   updatedAt: string;
   __v: number;
+  // KRA eTIMS signature, set when the bill is signed from the print modal
+  etr_enabled?: boolean;
+  digitax?: Record<string, any> | null;
+  etims_signed_total?: number | null;
+  etims_signed_fingerprint?: string | null;
+  // The API says this company can generate ETRs (tenant eTIMS switched on)
+  etims_enabled?: boolean;
 }
 
 interface CartItem {
@@ -232,6 +239,21 @@ const cartSlice = createSlice({
     recalculateTotals(state) {
       calculateTotals(state);
     },
+    // Store the KRA eTIMS fields returned when the bill is signed/refreshed
+    setCartEtims(
+      state,
+      action: PayloadAction<{
+        cartId: string;
+        etr_enabled: boolean;
+        digitax: Record<string, any> | null;
+        etims_signed_total: number | null;
+        etims_signed_fingerprint: string | null;
+      }>
+    ) {
+      const { cartId, ...fields } = action.payload;
+      if (state.cartDetails?._id !== cartId) return;
+      state.cartDetails = { ...state.cartDetails, ...fields };
+    },
     clearcart(state) {
       state.cartDetails = initialState.cartDetails;
       state.cartItems = initialState.cartItems;
@@ -356,6 +378,6 @@ const cartSlice = createSlice({
   },
 });
 
-export const { removeCartItem, addItem, subtractItem, clearcart, recalculateTotals } = cartSlice.actions;
+export const { removeCartItem, addItem, subtractItem, clearcart, recalculateTotals, setCartEtims } = cartSlice.actions;
 
 export default cartSlice.reducer;

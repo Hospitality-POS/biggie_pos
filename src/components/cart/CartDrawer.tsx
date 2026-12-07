@@ -958,6 +958,7 @@ const CartDrawer: React.FC = () => {
                       isSpa={isSpa}
                       printLocked={false}
                       triggerBlock
+                      allowEtimsSigning
                       {...printProps}
                     />
                   </div>
@@ -1012,6 +1013,7 @@ const CartDrawer: React.FC = () => {
                   {...billProps}
                   isSpa={isSpa}
                   printLocked={printLocked}
+                  allowEtimsSigning
                   {...printProps}
                 />
               </Flex>
