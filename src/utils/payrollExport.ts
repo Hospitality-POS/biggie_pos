@@ -813,18 +813,20 @@ const nssfName = (v: any) =>
 const nssfId = (v: any) => String(v ?? '').replace(/[^A-Za-z0-9]+/g, '').toUpperCase();
 
 /**
- * NSSF payroll upload file — mirrors the official NSSF "Payroll Template"
- * (selfservice.nssf.or.ke, Rel 03.02.18) that the eSF24 Payroll File Upload
- * screen converts into an SF24 return. The portal's Oracle loader throws
- * "ORA-06502: numeric or value error" when the file deviates from it, so:
+ * NSSF payroll upload file — mirrors a template the eSF24 "Payroll File
+ * Upload" screen (selfservice.nssf.or.ke) accepts. The portal's Oracle loader
+ * converts several columns to NUMBER and rejects the whole file with
+ * "ORA-06502: PL/SQL: numeric or value error" if any of those cells is not a
+ * plain number. The template that uploads cleanly has:
  *  - one sheet, "Sheet1", header row 1, data from row 2, nothing after
- *  - columns A–F (payroll no, names, ID, KRA PIN, NSSF no) are TEXT cells,
- *    so ID/NSSF numbers keep leading zeros and are never sent as numbers
- *  - no special characters (hyphens, slashes, quotes, apostrophes…)
- *  - Gross Pay and Voluntary are plain whole numbers (NSSF return spec:
- *    "rounded UPWARDS to the nearest Shilling", no thousand separators)
- *  - missing values are left as truly empty cells, not empty strings
- * Written as Excel 97-2003 (.xls), as the upload screen asks for.
+ *  - PAYROLL NUMBER as a plain sequence number (1, 2, 3…) — employee codes
+ *    such as "VL01" are what made earlier exports fail
+ *  - ID NO and NSSF NO as numeric cells (digits only)
+ *  - SURNAME / OTHER NAMES / KRA PIN as text, no special characters
+ *  - GROSS PAY a whole number (rounded UP to the shilling), VOLUNTARY empty
+ * An NSSF NO that is not all digits (e.g. one ending in "X") is left blank so
+ * the portal matches the member on ID NO instead, and the user is warned.
+ * Written as .xlsx, the same format as the template that uploads.
  */
 export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
   const lines = filingLines(payrolls, employeeIds);
@@ -835,36 +837,48 @@ export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
 
   const headers = ['PAYROLL NUMBER', 'SURNAME', 'OTHER NAMES', 'ID NO', 'KRA PIN', 'NSSF NO', 'GROSS PAY', 'VOLUNTARY'];
   const missingIds: string[] = [];
+  const badNssfNos: string[] = [];
 
   const ws: XLSX.WorkSheet = {};
   const put = (r: number, c: number, cell: XLSX.CellObject) => {
     ws[XLSX.utils.encode_cell({ r, c })] = cell;
   };
   const text = (r: number, c: number, v: string) => {
-    if (v) put(r, c, { t: 's', v, z: '@' });
+    if (v) put(r, c, { t: 's', v });
   };
-  const whole = (r: number, c: number, v: number) => put(r, c, { t: 'n', v, z: 'General' });
+  const whole = (r: number, c: number, v: number) => put(r, c, { t: 'n', v });
+  // Digits with no leading zero become numbers, as in the template; anything
+  // else (passport numbers, leading zeros) stays text so nothing is lost.
+  const idCell = (r: number, c: number, v: string) => {
+    if (/^[1-9]\d{0,14}$/.test(v)) whole(r, c, Number(v));
+    else text(r, c, v);
+  };
 
   headers.forEach((h, c) => text(0, c, h));
   lines.forEach((line: any, i: number) => {
     const r = i + 1;
     const emp = empOf(line);
     const n = splitName(line);
+    const label = nssfName(lineName(line)) || `row ${r + 1}`;
     const surname = nssfName(n.last) || nssfName(n.first);
     const others = nssfName(n.last ? n.other : n.middle);
     const idNo = nssfId(emp.id_number);
-    const nssfNo = nssfId(emp.nssf_number);
-    if (!idNo && !nssfNo) missingIds.push(nssfName(lineName(line)) || `row ${r + 1}`);
+    let nssfNo = nssfId(emp.nssf_number);
+    if (nssfNo && !/^\d+$/.test(nssfNo)) {
+      badNssfNos.push(`${label} (${nssfNo})`);
+      nssfNo = '';
+    }
+    if (!idNo && !nssfNo) missingIds.push(label);
 
-    text(r, 0, nssfId(emp.employee_number));
+    whole(r, 0, r);
     text(r, 1, surname);
     text(r, 2, others);
-    text(r, 3, idNo);
+    idCell(r, 3, idNo);
     text(r, 4, nssfId(emp.kra_pin));
-    text(r, 5, nssfNo);
+    if (nssfNo) whole(r, 5, Number(nssfNo));
     // Round to cents first so float noise (25000.0000001) doesn't bump a shilling
     whole(r, 6, Math.ceil(Math.round(num(line.gross_salary) * 100) / 100));
-    whole(r, 7, 0);
+    // VOLUNTARY (column H) stays empty, as in the template
   });
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lines.length, c: headers.length - 1 } });
   ws['!cols'] = headers.map((h) => ({ wch: Math.max(h.length + 4, 14) }));
@@ -872,12 +886,18 @@ export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
   const period = payrolls[0].period_label?.replace(/\s+/g, '_') || 'export';
-  XLSX.writeFile(wb, `NSSF_Return_${period}.xls`, { bookType: 'biff8' });
+  XLSX.writeFile(wb, `NSSF_Return_${period}.xlsx`);
 
   message.success(`NSSF filing file exported (${lines.length} employees)`);
   if (missingIds.length) {
     message.warning(
       `No ID NO or NSSF NO for: ${missingIds.slice(0, 5).join(', ')}${missingIds.length > 5 ? ` +${missingIds.length - 5} more` : ''}. NSSF needs at least one — update the employee records before uploading.`,
+      8
+    );
+  }
+  if (badNssfNos.length) {
+    message.warning(
+      `NSSF NO left blank (must be digits only) for: ${badNssfNos.slice(0, 5).join(', ')}${badNssfNos.length > 5 ? ` +${badNssfNos.length - 5} more` : ''}. NSSF will match them on ID NO — correct the number on the employee record.`,
       8
     );
   }
