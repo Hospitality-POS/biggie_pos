@@ -45,7 +45,12 @@ import {
   Input,
 } from "antd";
 import { ModalForm } from "@ant-design/pro-form";
-import { useAppSelector } from "src/store";
+import { useAppDispatch, useAppSelector } from "src/store";
+import { setCartEtims } from "../../features/Cart/CartSlice";
+import type { CartEtimsFields } from "@services/cart";
+import { isTenantModuleEnabled } from "@utils/tenantModules";
+import { useEtimsSigning, EtimsSignButton, EtimsSignStatus } from "./print/EtimsSignPanel";
+import { etimsBillFingerprint } from "./print/etimsFingerprint";
 import { sendEmail, refToHtmlString } from "@services/emailReports";
 import {
   usePrintDocument,
@@ -95,6 +100,9 @@ export interface PrintBillProps {
   // Stretch the trigger button to fill its container (used when the button
   // sits in an equal-width row next to other actions).
   triggerBlock?: boolean;
+  // Offer "Sign bill" on KRA eTIMS (open POS carts of tenants with eTIMS
+  // activated). Off for documents that are already invoices.
+  allowEtimsSigning?: boolean;
 }
 
 // ── Main component ─────────────────────────────────────────────────────────
@@ -108,8 +116,9 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
   printLocked = false,
   disabledReason,
   triggerBlock = false,
+  allowEtimsSigning = false,
 }) => {
-  const { subtotal, totalVatAmount, grandTotal } = useAppSelector((s) => s.cart);
+  const { subtotal, totalVatAmount, grandTotal, cartItems: allCartItems } = useAppSelector((s) => s.cart);
   const { user } = useAppSelector((state) => state.auth);
   const { loading: ipPrinterLoading } = useIPPrinter();
 
@@ -228,9 +237,48 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
   const hasDuka = tenant?.pos_integration?.enabled === true;
   const clientLogoUrl = tenant?.tenant_logo?.url;
 
-  // ETR data from invoice
-  const etrEnabled = cartDetails?.etr_enabled === true;
-  const digitax = cartDetails?.digitax;
+  // ETR data — from the invoice, or from the cart once its bill is signed.
+  // A signature made in this modal shows at once (before the cart reloads).
+  const dispatch = useAppDispatch();
+  const [etimsOverride, setEtimsOverride] = useState<CartEtimsFields | null>(null);
+  useEffect(() => { setEtimsOverride(null); }, [cartDetails?._id]);
+  const etimsFields: CartEtimsFields = etimsOverride ?? {
+    etr_enabled: cartDetails?.etr_enabled === true,
+    digitax: cartDetails?.digitax ?? null,
+    etims_signed_total: cartDetails?.etims_signed_total ?? null,
+    etims_signed_fingerprint: cartDetails?.etims_signed_fingerprint ?? null,
+  };
+  const etrEnabled = etimsFields.etr_enabled === true;
+  const digitax = etimsFields.digitax as any;
+  // KRA details printed on the bill once an ETR has been generated
+  const hasEtrDetails =
+    etrEnabled && !!digitax && (!!digitax.serial_number || (!!digitax.receipt_number && digitax.receipt_number !== 0));
+  const etrVerified = digitax?.submission_status === "Verified" || digitax?.submission_status === "COMPLETED";
+  const etrStatusLabel = etrVerified ? "Verified by KRA" : "Awaiting KRA verification";
+  // QR for the ETR: KRA's own eTIMS verification link once KRA has the sale;
+  // until then DigiTax's receipt page (which says "yet to receive the details"
+  // while KRA is still processing).
+  const etrQrUrl: string | undefined = digitax?.etims_url || digitax?.offline_url || undefined;
+  const showEtimsSigning =
+    allowEtimsSigning &&
+    !!cartDetails?._id &&
+    (isTenantModuleEnabled(tenant, "etims") || cartDetails?.etims_enabled === true);
+  const etimsBillChanged =
+    etrEnabled &&
+    !!etimsFields.etims_signed_fingerprint &&
+    // The whole cart is signed (it becomes the invoice), even when the bill
+    // prints only the items already sent — so compare against every line.
+    etimsBillFingerprint(allCartItems ?? [], cartDetails) !== etimsFields.etims_signed_fingerprint;
+  const handleEtimsChange = (fields: CartEtimsFields) => {
+    setEtimsOverride(fields);
+    dispatch(setCartEtims({ cartId: cartDetails?._id, ...fields }));
+  };
+  const etimsSigning = useEtimsSigning({
+    cartId: cartDetails?._id ?? "",
+    fields: etimsFields,
+    billChanged: etimsBillChanged,
+    onChange: handleEtimsChange,
+  });
   const shopKraPin = cartDetails?.shop_kra_pin || tenant?.kra_pin;
 
   // VAT mode and rate — the branch's own VAT takes priority over the tenant's
@@ -736,6 +784,9 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
                 >
                   Download PDF
                 </Button>
+                {showEtimsSigning && hasDuka && (
+                  <EtimsSignButton s={etimsSigning} disabled={isPrinting} />
+                )}
                 {/* Send button moved to CartDrawer */}
                 {/* <Button
                   icon={<SendOutlined />}
@@ -757,7 +808,9 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
                   Auto Print
                 </Button> */}
               </Space>
-              <Space wrap size={8}>
+              {/* marginLeft auto keeps Cancel / Print on the right when the
+                  footer wraps onto a second line */}
+              <Space wrap size={8} style={{ marginLeft: "auto" }}>
                 {defaultDoms[0]}{defaultDoms[1]}
               </Space>
             </div>
@@ -820,6 +873,9 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
             style={{ marginBottom: 16, borderRadius: 8 }}
           />
         )}
+
+        {/* ── KRA eTIMS signing ─────────────────────────────────────────── */}
+        {showEtimsSigning && <EtimsSignStatus s={etimsSigning} />}
 
         {/* ── IP Printer Toggle ─────────────────────────────────────────────── */}
         {/* <div style={{ marginBottom: 16, padding: 12, backgroundColor: '#f5f5f5', borderRadius: 8 }}>
@@ -1109,14 +1165,27 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
 
             <div style={{ ...S.docType, marginBottom: 4 }}>{docConfig.label}</div>
 
-            {/* ETR Information */}
-            {/* {etrEnabled && digitax && digitax.receipt_number && digitax.receipt_number !== 0 && (
+            {/* ETR Information — KRA Control Unit details once generated */}
+            {hasEtrDetails && (
               <div style={{ marginBottom: 4, textAlign: "center" }}>
-                <div style={{ ...S.meta, fontSize: String(fontSize - 2) + "px", color: "#389e0d" }}>
-                  Receipt No: {digitax.receipt_number}
+                <div style={{ ...S.meta, fontSize: String(fontSize - 1) + "px", fontWeight: 700 }}>
+                  ETR generated on KRA eTIMS
                 </div>
+                <div style={{ ...S.meta, fontSize: String(fontSize - 2) + "px" }}>
+                  {etrStatusLabel}
+                </div>
+                {digitax.serial_number && (
+                  <div style={{ ...S.meta, fontSize: String(fontSize - 2) + "px" }}>
+                    CU Serial: {digitax.serial_number}
+                  </div>
+                )}
+                {digitax.receipt_number && digitax.receipt_number !== 0 ? (
+                  <div style={{ ...S.meta, fontSize: String(fontSize - 2) + "px" }}>
+                    CU Receipt No: {digitax.receipt_number}
+                  </div>
+                ) : null}
               </div>
-            )} */}
+            )}
 
             <MetaRow
               left={<span style={S.meta}>
@@ -1350,16 +1419,20 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
               cut lands below "Powered By Basepoint Cloud", not through it. */}
           <div style={{ textAlign: "center", marginTop: 4, paddingBottom: "20mm" }}>
             {/* ETR QR Code - use backend digitax data */}
-            {etrEnabled && digitax?.offline_url ? (
+            {etrEnabled && etrQrUrl ? (
               <div style={{ marginBottom: 8 }}>
                 <div style={{ fontSize: String(fontSize - 2) + "px", color: "#52c41a", marginBottom: 2, fontWeight: 600 }}>
                   ETR VERIFICATION
                 </div>
                 <div style={{ display: "flex", justifyContent: "center", marginBottom: 4 }}>
-                  <QRCodeCanvas value={digitax.offline_url} size={60} className="etr-qrcode" />
+                  <QRCodeCanvas value={etrQrUrl} size={60} className="etr-qrcode" />
                 </div>
                 <div style={{ fontSize: String(fontSize - 3) + "px", color: "#666" }}>
                   Scan to verify tax receipt
+                </div>
+                <div style={{ fontSize: String(fontSize - 3) + "px", color: "#666" }}>
+                  {etrStatusLabel}
+                  {digitax?.serial_number ? ` · CU ${digitax.serial_number}` : ""}
                 </div>
               </div>
             ) : (
@@ -1429,26 +1502,40 @@ const PrintBillModal: React.FC<PrintBillProps> = ({
                   <div style={pdfNorm}>LPO No: {cartDetails?.lpo_no || "N/A"}</div>
                   
                   {/* ETR Information */}
-                  {etrEnabled && digitax && digitax.receipt_number && digitax.receipt_number !== 0 && (
+                  {hasEtrDetails && (
                     <div style={{ marginTop: 6, padding: 6, backgroundColor: "#f6ffed", border: "1px solid #b7eb8f", borderRadius: 4 }}>
-                      <div style={{ color: "#389e0d", fontSize: "11px" }}>
-                        Receipt No: {digitax.receipt_number}
+                      <div style={{ color: "#389e0d", fontSize: "12px", fontWeight: 700 }}>
+                        ETR generated on KRA eTIMS
                       </div>
+                      <div style={{ color: "#389e0d", fontSize: "11px" }}>
+                        {etrStatusLabel}
+                      </div>
+                      {digitax.serial_number && (
+                        <div style={{ color: "#389e0d", fontSize: "11px" }}>
+                          CU Serial: {digitax.serial_number}
+                        </div>
+                      )}
+                      {digitax.receipt_number && digitax.receipt_number !== 0 ? (
+                        <div style={{ color: "#389e0d", fontSize: "11px" }}>
+                          CU Receipt No: {digitax.receipt_number}
+                        </div>
+                      ) : null}
                     </div>
                   )}
                 </div>
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
                 {/* ETR QR Code - replaces regular QR code when present */}
-                {etrEnabled && digitax?.offline_url ? (
+                {etrEnabled && etrQrUrl ? (
                   <div style={{ textAlign: "center" }}>
                     <div style={{ color: "#52c41a", fontWeight: 600, fontSize: "10px", marginBottom: 4 }}>
                       ETR VERIFICATION
                     </div>
-                    <QRCodeCanvas value={digitax.offline_url} size={100} />
+                    <QRCodeCanvas value={etrQrUrl} size={100} />
                     <div style={{ color: "#666", fontSize: "8px", marginTop: 4 }}>
                       Scan to verify tax receipt
                     </div>
+                    <div style={{ color: "#666", fontSize: "8px" }}>{etrStatusLabel}</div>
                   </div>
                 ) : (
                   /* Regular QR Code - only shown when ETR is not enabled */
