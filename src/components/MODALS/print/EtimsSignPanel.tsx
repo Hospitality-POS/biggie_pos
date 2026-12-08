@@ -48,6 +48,10 @@ export const useEtimsSigning = ({ cartId, fields, billChanged, onChange }: UseEt
   const [busy, setBusy] = useState<"sign" | "refresh" | null>(null);
   // Errors that left nothing stored on the cart (e.g. network, eTIMS off)
   const [requestError, setRequestError] = useState<string | null>(null);
+  // The API refused to reuse the ETR because its bill no longer matches
+  // (409 ETR_OUTDATED), even if the bill in this modal still did
+  const [staleOnServer, setStaleOnServer] = useState(false);
+  useEffect(() => setStaleOnServer(false), [cartId]);
 
   const dt = fields.digitax || {};
   const failed = dt.submission_status === "Failed" || dt.submission_status === "FAILED";
@@ -62,6 +66,7 @@ export const useEtimsSigning = ({ cartId, fields, billChanged, onChange }: UseEt
     setRequestError(null);
     try {
       const r = kind === "sign" ? await signCartEtims(cartId, force) : await refreshCartEtims(cartId);
+      if (kind === "sign" && force && r.signed !== false) setStaleOnServer(false);
       onChange(pick(r));
       // A failed regenerate keeps the earlier ETR, so the reply looks signed:
       // say that the new one wasn't generated.
@@ -69,6 +74,11 @@ export const useEtimsSigning = ({ cartId, fields, billChanged, onChange }: UseEt
         setRequestError(regenerateFailed(r.etims_last_error || r.message));
       }
     } catch (e: any) {
+      if (kind === "sign" && e?.code === "ETR_OUTDATED") {
+        // The status says the bill changed; the button offers "Regenerate ETR"
+        setStaleOnServer(true);
+        return;
+      }
       setRequestError(e?.message || (kind === "sign" ? "Failed to generate the ETR" : "Failed to refresh eTIMS details"));
     } finally {
       setBusy(null);
@@ -109,9 +119,9 @@ export const useEtimsSigning = ({ cartId, fields, billChanged, onChange }: UseEt
     verified,
     awaitingQr,
     awaitingKra,
-    billChanged: signed && billChanged,
+    billChanged: signed && (billChanged || staleOnServer),
     // A regenerate that failed earlier (e.g. before the modal was reopened)
-    regenerateError: signed && billChanged && fields.etims_last_error ? regenerateFailed(fields.etims_last_error) : null,
+    regenerateError: signed && (billChanged || staleOnServer) && fields.etims_last_error ? regenerateFailed(fields.etims_last_error) : null,
     errorText: requestError || (failed ? dt.error_message || "DigiTax did not return a reason." : null),
     sign: (force = false) => run("sign", force),
     refresh: () => run("refresh"),

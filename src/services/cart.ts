@@ -256,7 +256,10 @@ export const signCartEtims = async (cartId: string, force = false): Promise<Cart
   } catch (error: any) {
     const data = error?.response?.data;
     if (error?.response?.status === 502 && data && "digitax" in data) return data;
-    throw new Error(data?.message || error?.message || "Failed to generate the ETR");
+    // Keep the API's code, e.g. ETR_OUTDATED when the bill changed after signing
+    throw Object.assign(new Error(data?.message || error?.message || "Failed to generate the ETR"), {
+      code: data?.code as string | undefined,
+    });
   }
 };
 
