@@ -55,7 +55,7 @@ interface CartItem {
   product_id: string;
   quantity: number;
   price: number;        // ← UNIT price (price of one unit)
-  vat_type: "STANDARD" | "ZERO" | "EXEMPT";
+  vat_type: "STANDARD" | "ZERO" | "EXEMPT" | "NONE";
   variant_id?: string | null;
   variant_name?: string | null;
   addons?: string[];
@@ -281,7 +281,11 @@ const cartSlice = createSlice({
         state.cartDetails.served_by = action.payload.served_by ?? undefined;
         state.cartItems = action.payload.items.map((item: any) => ({
           ...item,
-          vat_type: item.product_id?.vat_type || "STANDARD",
+          // Custom (Miscellaneous) items carry no VAT — the API prices them
+          // the same way when it checks the order amount.
+          vat_type: item.product_type === "Miscellaneous"
+            ? (action.payload.vat_enabled ? (item.vat_type || "STANDARD") : "NONE")
+            : (item.product_id?.vat_type || "STANDARD"),
         }));
         calculateTotals(state);
       })
