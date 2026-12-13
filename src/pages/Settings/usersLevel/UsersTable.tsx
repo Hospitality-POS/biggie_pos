@@ -37,6 +37,7 @@ import { fetchAllShops } from "@services/shops";
 import ExpandedRowContent from "./ExpandedRowContent";
 import AddEditProUserModal from "@components/MODALS/pro/AddEditProUserModal";
 import { useAppSelector } from "src/store";
+import { makePermissionChecker } from "@utils/accessControl";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { THEME_C } from "@utils/getPrimaryColor";
 
@@ -166,6 +167,18 @@ const ActionCell: React.FC<{
   const resetMutation = useMutation((id: string) => resetUserCredentials(id));
   const credentialsBusy = resendMutation.isLoading || resetMutation.isLoading;
 
+  // What the signed-in user may do to this row (admins can do everything)
+  const { user: me } = useAppSelector((state) => state.auth);
+  const can = makePermissionChecker(
+    (me as any)?.rolePermissions ?? (me as any)?.permissions ?? [],
+    me?.role === "admin",
+  );
+  const canEdit = can("USERS_UPDATE");
+  const canSuspend = can("USERS_SUSPEND");
+  const canTerminate = can("USERS_TERMINATE");
+  const canDelete = can("USERS_DELETE");
+  const canCredentials = can("USERS_RESEND_CREDENTIALS");
+
   const noEmailHint = (label: string) => (
     <Tooltip title="Add an email address to this user first"><span style={{ color: "#94a3b8" }}>{label}</span></Tooltip>
   );
@@ -254,10 +267,29 @@ const ActionCell: React.FC<{
     },
   ];
 
+  // Hide what this user isn't allowed to do, then drop leading/trailing/double dividers
+  const allowedByKey: Record<string, boolean> = {
+    "resend-credentials": canCredentials,
+    "reset-credentials": canCredentials,
+    suspend: canSuspend,
+    reactivate: canSuspend,
+    terminate: canTerminate,
+    reinstate: canTerminate,
+    delete: canDelete,
+  };
+  const visibleItems = menuItems
+    .filter((it: any) => it.type === "divider" || allowedByKey[it.key] !== false)
+    .filter((it: any, i, arr: any[]) =>
+      it.type !== "divider" || (i > 0 && i < arr.length - 1 && arr[i - 1].type !== "divider"),
+    )
+    .filter((it: any, i, arr: any[]) => it.type !== "divider" || i < arr.length - 1);
+
+  if (!canEdit && visibleItems.length === 0) return null;
+
   return (
-    <Space size={4}>
-      <AddEditProUserModal edit data={record} />
-      <Dropdown menu={{ items: menuItems }} trigger={["click"]} placement="bottomRight">
+    <Space size={4} style={{ flexWrap: "nowrap" }}>
+      {canEdit && <AddEditProUserModal edit data={record} />}
+      {visibleItems.length > 0 && <Dropdown menu={{ items: visibleItems }} trigger={["click"]} placement="bottomRight">
         <Button
           type="text" icon={<MoreOutlined />} loading={loading || credentialsBusy}
           style={{
@@ -266,7 +298,7 @@ const ActionCell: React.FC<{
             display: "flex", alignItems: "center", justifyContent: "center",
           }}
         />
-      </Dropdown>
+      </Dropdown>}
     </Space>
   );
 };
@@ -770,7 +802,7 @@ const UsersTable: React.FC<UsersTableProps> = ({ actionRef: externalRef, onUserC
             title: "Actions",
             dataIndex: "actions",
             hideInSearch: true,
-            width: 90,
+            width: 150,
             fixed: "right" as const,
             render: (_: any, record: any) => (
               <ActionCell
@@ -836,7 +868,7 @@ const UsersTable: React.FC<UsersTableProps> = ({ actionRef: externalRef, onUserC
         options={{ reload: () => actionRef.current?.reload(), density: true, setting: true }}
         actionRef={actionRef}
         rowSelection={{ alwaysShowAlert: false, selections: false }}
-        scroll={{ x: 860 }}
+        scroll={{ x: 920 }}
         search={false}
         expandable={{
           expandedRowRender: (record) => <ExpandedRowContent record={record} />,

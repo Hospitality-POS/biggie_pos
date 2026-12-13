@@ -16,6 +16,8 @@ import { usePrimaryColor } from "@context/PrimaryColorContext";
 import { getPrimaryColor } from "../../../utils/getPrimaryColor";
 import { HScroll } from "@modules/mteja/pages/omnichannel/shared/ui";
 import { useTenantModules } from "@hooks/useTenantModules";
+import { useAppSelector } from "src/store";
+import { makePermissionChecker } from "@utils/accessControl";
 
 const { Text } = Typography;
 
@@ -39,18 +41,26 @@ function UsersMainSettings() {
   // Departments belong to Bandu (HR & payroll): hide the tab without it
   const { hasHR } = useTenantModules();
 
-  const ALL_TABS: { key: TabKey; label: string; hint: string; icon: React.ReactNode }[] = [
-    { key: "users", label: "Staff", hint: "Add people, set their role, branch and status", icon: <UserOutlined /> },
-    { key: "roles", label: "Roles", hint: "Create roles such as cashier, waiter or manager", icon: <SafetyCertificateOutlined /> },
-    { key: "permissions", label: "Permissions", hint: "Choose exactly what each role can see and do", icon: <LockOutlined /> },
-    { key: "departments", label: "Departments", hint: "Group staff into teams", icon: <ApartmentOutlined /> },
-  ];
-  const NAV_TABS = ALL_TABS.filter((t) => t.key !== "departments" || hasHR);
+  // Roles / Permissions / Departments each need their own permission (admins see all);
+  // without it the tab is simply hidden.
+  const { user } = useAppSelector((state) => state.auth);
+  const rolePermissions: string[] =
+    (user as any)?.rolePermissions ?? (user as any)?.permissions ?? [];
+  const can = makePermissionChecker(rolePermissions, user?.role === "admin");
 
-  // Bandu switched off while Departments was open: go back to Staff
+  const ALL_TABS: { key: TabKey; label: string; hint: string; icon: React.ReactNode; allowed: boolean }[] = [
+    { key: "users", label: "Staff", hint: "Add people, set their role, branch and status", icon: <UserOutlined />, allowed: true },
+    { key: "roles", label: "Roles", hint: "Create roles such as cashier, waiter or manager", icon: <SafetyCertificateOutlined />, allowed: can("STAFF_ROLES_VIEW") },
+    { key: "permissions", label: "Permissions", hint: "Choose exactly what each role can see and do", icon: <LockOutlined />, allowed: can("STAFF_PERMISSIONS_VIEW") },
+    { key: "departments", label: "Departments", hint: "Group staff into teams", icon: <ApartmentOutlined />, allowed: hasHR && can("STAFF_DEPARTMENTS_VIEW") },
+  ];
+  const NAV_TABS = ALL_TABS.filter((t) => t.allowed);
+
+  // Open tab no longer allowed (Bandu switched off, permission removed): go back to Staff
+  const allowedKeys = NAV_TABS.map((t) => t.key).join(",");
   useEffect(() => {
-    if (activeTab === "departments" && !hasHR) setActiveTab("users");
-  }, [hasHR, activeTab]);
+    if (!allowedKeys.split(",").includes(activeTab)) setActiveTab("users");
+  }, [allowedKeys, activeTab]);
 
   const active = NAV_TABS.find((t) => t.key === activeTab) || NAV_TABS[0];
 
@@ -84,8 +94,9 @@ function UsersMainSettings() {
         </div>
       </div>
 
-      {/* Attendance KPI strip (Bandu / payroll module only) */}
-      <HRAnalytics />
+      {/* Attendance KPI strip (Bandu / payroll module only). The attendance API is
+          admin-only, so other roles don't load it (it would fail with "Admins only"). */}
+      {user?.role === "admin" && <HRAnalytics />}
 
       <div
         style={{
@@ -99,7 +110,7 @@ function UsersMainSettings() {
         <div style={{ padding: isMobile ? "10px 10px 0" : "12px 16px 0", borderBottom: "1px solid #f1f5f9" }}>
           <HScroll gap={6} padding="0 0 10px">
             {NAV_TABS.map((tab) => {
-              const isActive = activeTab === tab.key;
+              const isActive = active.key === tab.key;
               return (
                 <button
                   key={tab.key}
@@ -136,10 +147,10 @@ function UsersMainSettings() {
 
         {/* Section content */}
         <div style={{ minHeight: 420, background: activeTab === "users" ? "#fff" : "#fafafa" }}>
-          {activeTab === "users" && <UsersTable />}
-          {activeTab === "roles" && <RoleSettings />}
-          {activeTab === "permissions" && <PermissionSettings />}
-          {activeTab === "departments" && hasHR && <Departments />}
+          {active.key === "users" && <UsersTable />}
+          {active.key === "roles" && <RoleSettings />}
+          {active.key === "permissions" && <PermissionSettings />}
+          {active.key === "departments" && <Departments />}
         </div>
       </div>
     </div>

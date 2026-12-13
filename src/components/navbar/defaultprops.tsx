@@ -236,7 +236,7 @@ const DALA_ROUTE_PERMISSIONS: Record<string, string> = {
   "/reports": "REPORTS_VIEW",
   "/documents": "DOCUMENTS_VIEW",
   "/esign": "SIGNATURE_VIEW",
-  "/staff-management": "USERS_VIEW",
+  "/staff-management": "STAFF_MANAGEMENT_VIEW",
 };
 
 const BANDU_ROUTE_PERMISSIONS: Record<string, string> = {
@@ -255,7 +255,7 @@ const BANDU_ROUTE_PERMISSIONS: Record<string, string> = {
   "/reports": "REPORTS_VIEW",
   "/documents": "DOCUMENTS_VIEW",
   "/esign": "SIGNATURE_VIEW",
-  "/staff-management": "USERS_VIEW",
+  "/staff-management": "STAFF_MANAGEMENT_VIEW",
 };
 
 // ─── App Tiles Permissions ───────────────────────────────────────────────────
@@ -267,7 +267,7 @@ const POS_APP_PERMISSIONS: Record<string, string> = {
   "/payment-methods": "PAYMENT_METHODS_VIEW",
   "/suppliers": "SUPPLIERS_VIEW",
   "/system-setup": "SYSTEM_SETUP_VIEW",
-  "/staff-management": "USERS_VIEW",
+  "/staff-management": "STAFF_MANAGEMENT_VIEW",
   "/fss-faqs": "FAQ_VIEW",
   "/website-builder": "GALLERY_VIEW",
   "/documents": "DOCUMENTS_VIEW",
@@ -352,6 +352,9 @@ export const useProLayoutNav = () => {
   const canSee = (bare: string, permMap: Record<string, string>): boolean => {
     const gate = permMap[bare];
     if (!gate) return true;
+
+    // Staff Management is never shown to cashiers (the route refuses them too)
+    if (bare === "/staff-management" && user?.role === "cashier") return false;
 
     // Special case for Dala navigation
     if (bare.startsWith("/dala")) return true;

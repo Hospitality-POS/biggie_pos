@@ -6,6 +6,8 @@ import AccessDenied from "@components/AccessDenied";
 interface PermissionRouteProps {
     /** The permission key(s) required to view this route, e.g. "ACCOUNTING_REPORT_PROFIT_LOSS" */
     permission: string | string[];
+    /** Roles that are refused even if their permissions include the key (admins are never refused) */
+    denyRoles?: string[];
     children: ReactNode;
 }
 
@@ -33,7 +35,7 @@ interface PermissionRouteProps {
  *     }
  *   />
  */
-function PermissionRoute({ permission, children }: PermissionRouteProps) {
+function PermissionRoute({ permission, denyRoles, children }: PermissionRouteProps) {
     const { user } = useAppSelector((state) => state.auth);
 
     const isAdmin = user?.role === "admin";
@@ -41,7 +43,8 @@ function PermissionRoute({ permission, children }: PermissionRouteProps) {
         (user as any)?.rolePermissions ?? (user as any)?.permissions ?? [];
 
     const keys = Array.isArray(permission) ? permission : [permission];
-    const allowed = isAdmin || hasAnyPermission(rolePermissions, keys);
+    const roleDenied = !!user?.role && !!denyRoles?.includes(user.role);
+    const allowed = isAdmin || (!roleDenied && hasAnyPermission(rolePermissions, keys));
 
     if (!allowed) {
         const label = keys.map((k) => PERMISSIONS[k]?.label).filter(Boolean).join(" / ");
