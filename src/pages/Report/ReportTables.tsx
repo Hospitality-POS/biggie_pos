@@ -38,9 +38,124 @@ const SOURCE_COLORS: Record<string, string> = {
     credit_note: "cyan", debit_note: "blue", note_void: "red",
 };
 
+// ── Report templates ───────────────────────────────────────────────────────────
+// One choice drives every report on the page: how it looks on screen and how
+// Print / PDF / Excel come out. "standard" is the original look and the default.
+// "detailed" (account codes + % of income) only applies to the P&L; elsewhere it
+// falls back to "classic".
+export type ReportTemplate = "standard" | "classic" | "compact" | "detailed";
+export const REPORT_TEMPLATES: { value: ReportTemplate; label: string; plOnly?: boolean }[] = [
+    { value: "standard", label: "Standard" },
+    { value: "classic", label: "Classic" },
+    { value: "compact", label: "Compact" },
+    { value: "detailed", label: "Detailed (% of Income)", plOnly: true },
+];
+const REPORT_TEMPLATE_KEY = "pesa-report-template";
+export const readReportTemplate = (): ReportTemplate => {
+    try {
+        const v = localStorage.getItem(REPORT_TEMPLATE_KEY) as ReportTemplate | null;
+        return v && REPORT_TEMPLATES.some((t) => t.value === v) ? v : "standard";
+    } catch { return "standard"; }
+};
+export const saveReportTemplate = (t: ReportTemplate) => {
+    try { localStorage.setItem(REPORT_TEMPLATE_KEY, t); } catch { /* ignore */ }
+};
+
+const REPORT_LOGO_KEY = "pesa-report-show-logo";
+export const readReportShowLogo = (): boolean => {
+    try { return localStorage.getItem(REPORT_LOGO_KEY) !== "false"; } catch { return true; }
+};
+export const saveReportShowLogo = (v: boolean) => {
+    try { localStorage.setItem(REPORT_LOGO_KEY, String(v)); } catch { /* ignore */ }
+};
+/** The business logo URL (kept on the tenant record in localStorage). */
+const getTenantLogoUrl = (): string | undefined => {
+    try { return JSON.parse(localStorage.getItem("tenant") || "null")?.tenant_logo?.url || undefined; } catch { return undefined; }
+};
+
+const ReportTemplateContext = createContext<{ template: ReportTemplate; showLogo: boolean }>({ template: "standard", showLogo: true });
+export const useReportTemplate = () => useContext(ReportTemplateContext).template;
+/** Logo URL to show on report headers, or undefined when the logo is switched off or not set. */
+const useReportLogo = () => (useContext(ReportTemplateContext).showLogo ? getTenantLogoUrl() : undefined);
+
+// The export helpers below are plain functions called from many reports; they
+// read the template / logo choice the provider last rendered with.
+let exportTemplate: ReportTemplate = "standard";
+let exportShowLogo = true;
+const exportLogoUrl = () => (exportShowLogo ? getTenantLogoUrl() : undefined);
+type BaseTemplate = Exclude<ReportTemplate, "detailed">;
+const baseTemplate = (): BaseTemplate => (exportTemplate === "detailed" ? "classic" : exportTemplate);
+
+const SCREEN_TEMPLATE_CSS = `
+.rpt-tpl-classic .ant-table-thead > tr > th {
+    background: transparent !important; color: #595959 !important; font-size: 12px;
+    font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e5e7eb !important;
+}
+.rpt-tpl-classic .ant-table-thead > tr > th::before { display: none; }
+.rpt-tpl-classic .ant-table-tbody > tr > td { border-bottom: none !important; padding: 12px 16px !important; font-size: 14px; }
+.rpt-tpl-classic .ant-table-summary td, .rpt-tpl-classic .ant-table-summary tr {
+    background: transparent !important; border-top: 1px solid #e5e7eb; font-weight: 700;
+}
+.rpt-tpl-classic .ant-table .ant-typography { color: inherit !important; }
+.rpt-tpl-classic .ant-table .ant-typography code { background: none; border: none; color: #8c8c8c; }
+.rpt-tpl-classic .ant-table-row[style*="cursor: pointer"] > td { color: #2563eb; }
+.rpt-tpl-classic .ant-table .ant-tag { background: transparent !important; border: none !important; color: #595959 !important; padding: 0; }
+
+.rpt-tpl-compact .ant-table-cell { padding: 3px 8px !important; font-size: 12px; }
+.rpt-tpl-compact .ant-table-tbody > tr > td, .rpt-tpl-compact .ant-table-thead > tr > th { border: 1px solid #f0f0f0 !important; }
+.rpt-tpl-compact .ant-table .ant-tag { font-size: 10px; line-height: 16px; padding: 0 4px; margin: 0; }
+.rpt-tpl-compact .ant-table .ant-typography code { font-size: 10px; }
+`;
+
+/** Wraps the report body: centres it, applies the template's screen styling and points exports at it. */
+export const ReportTemplateProvider: React.FC<{ template: ReportTemplate; showLogo: boolean; children: React.ReactNode }> = ({ template, showLogo, children }) => {
+    exportTemplate = template;
+    exportShowLogo = showLogo;
+    return (
+        <ReportTemplateContext.Provider value={{ template, showLogo }}>
+            <style>{SCREEN_TEMPLATE_CSS}</style>
+            <div className={`rpt-tpl rpt-tpl-${template === "detailed" ? "classic" : template}`}>
+                {children}
+            </div>
+        </ReportTemplateContext.Provider>
+    );
+};
+
+const PRINT_TEMPLATE_CSS: Record<BaseTemplate, string> = {
+    standard: "",
+    classic: `
+        body { color: #000; font-size: 12px; }
+        th { background: #fff !important; color: #000 !important; border-bottom: 2px solid #000; text-transform: uppercase; font-size: 10px; }
+        td { border-bottom: none; padding: 7px 8px; font-size: 11px; }
+        tr:nth-child(even) td { background: #fff; }
+        .total-row td { background: #fff !important; border-top: 1px solid #000; }
+        .section-header td { background: #fff !important; color: #000 !important; font-size: 12px; }
+        .dr, .cr, .balanced, .unbalanced { color: #000 !important; }
+        .header-block { border-bottom: 1px solid #000; text-align: center; }
+        .company { color: #000 !important; }
+        .summary-box { border-color: #000; }
+        code { background: none !important; color: #666; }
+        td[style], tr[style] { background: #fff !important; }
+        td[style*="color"] { color: #000 !important; }`,
+    compact: `
+        body { font-size: 9px; padding: 10px; }
+        h2 { font-size: 11px; margin: 8px 0 4px; }
+        th { padding: 3px 5px; font-size: 8px; }
+        td { padding: 2px 5px; font-size: 8px; border: 1px solid #ddd; }
+        .header-block { margin-bottom: 8px; padding-bottom: 6px; }
+        .summary-box { padding: 5px 8px; margin-bottom: 8px; }
+        .summary-value { font-size: 10px; }`,
+};
+
 // ── Print helper ───────────────────────────────────────────────────────────────
 const printSection = (html: string, title: string) => {
     const primaryColor = getPrimaryColor();
+    const tplCss = PRINT_TEMPLATE_CSS[baseTemplate()];
+    const logoUrl = exportLogoUrl();
+    const logoBlock = logoUrl
+        ? `<div style="text-align:center;margin-bottom:10px">
+            <img src="${escapeHtml(logoUrl)}" alt="" style="max-height:56px;max-width:180px;object-fit:contain"></div>`
+        : "";
     const w = window.open("", "_blank");
     if (!w) return;
     w.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(title)}</title>
@@ -68,56 +183,72 @@ const printSection = (html: string, title: string) => {
         .company { font-size: 15px; font-weight: 800; color: ${escapeHtml(primaryColor)}; }
         .meta { text-align: right; font-size: 10px; color: #555; }
         @media print { body { padding: 10px; } }
-    </style></head><body>${html}<script>window.onload=()=>window.print();</script></body></html>`);
+        ${tplCss}
+    </style></head><body>${logoBlock}${html}<script>window.onload=()=>window.print();</script></body></html>`);
     w.document.close();
 };
 
 // ── Export helpers ─────────────────────────────────────────────────────────────
 const exportToExcel = async (filename: string, rows: Record<string, any>[], options?: { title?: string; subtitle?: string; period?: string; boldRows?: number[] }) => {
-    const XLSX = await import("xlsx");
-    const { title, subtitle, period, boldRows = [] } = options || {};
+    const mod: any = await import("xlsx-js-style");
+    const XLSX = mod.default ?? mod;
+    const { title, subtitle, period, boldRows } = options || {};
+    const tpl = baseTemplate();
+    const keys = Object.keys(rows[0] || {});
 
-    const headerRows: Record<string, any>[] = [];
-    if (title) headerRows.push({ [Object.keys(rows[0] || {})[0]]: title });
-    if (subtitle) headerRows.push({ [Object.keys(rows[0] || {})[0]]: subtitle });
-    if (period) headerRows.push({ [Object.keys(rows[0] || {})[0]]: period });
-    if (headerRows.length > 0) headerRows.push(BLANK_ROW(Object.keys(rows[0] || {})));
-    const finalRows = headerRows.length > 0 ? [...headerRows, ...rows] : rows;
-    const headerOffset = headerRows.length;
-
-    const ws = XLSX.utils.json_to_sheet(finalRows);
-    const colWidths = Object.keys(rows[0] || {}).map((k) => ({
+    // Title block, then the column header row, then the data rows
+    const aoa: any[][] = [];
+    if (title) aoa.push([title]);
+    if (subtitle) aoa.push([subtitle]);
+    if (period) aoa.push([period]);
+    if (aoa.length) aoa.push([]);
+    const headRow = aoa.length;
+    aoa.push(keys);
+    rows.forEach((r) => aoa.push(keys.map((k) => r[k] ?? "")));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = keys.map((k) => ({
         wch: Math.max(k.length, ...rows.map((r) => String(r[k] ?? "").length)) + 2,
     }));
-    ws["!cols"] = colWidths;
 
-    // Apply bold formatting to specified rows
-    boldRows.forEach(rowIndex => {
-        const actualRowIndex = headerOffset + rowIndex;
-        Object.keys(ws).forEach(cellKey => {
-            if (cellKey.startsWith(actualRowIndex.toString()) && !cellKey.includes('!')) {
-                if (!ws[cellKey].s) ws[cellKey].s = {};
-                ws[cellKey].s.font = { bold: true };
+    // Rows to emphasise: the caller's list, else any row labelled Total / Net / Gross
+    const bold = new Set<number>(boldRows ?? rows
+        .map((r, i) => (/^\s*(total|totals|net|gross|summary)\b/i.test(String(r[keys[0]] ?? "")) ? i : -1))
+        .filter((i) => i >= 0));
+
+    const hex = (getPrimaryColor() || "#6C1C2C").replace("#", "").slice(0, 6).toUpperCase();
+    const thin = (rgb: string) => ({ style: "thin", color: { rgb } });
+    const fontSz = tpl === "compact" ? 9 : 11;
+
+    const setStyle = (r: number, c: number, s: any) => {
+        const ref = XLSX.utils.encode_cell({ r, c });
+        if (!ws[ref]) ws[ref] = { t: "s", v: "" };
+        ws[ref].s = { ...(ws[ref].s || {}), ...s, font: { sz: fontSz, ...(ws[ref].s?.font || {}), ...(s.font || {}) } };
+        if (typeof ws[ref].v === "number") ws[ref].z = "#,##0.00";
+    };
+
+    if (title) setStyle(0, 0, { font: { bold: true, sz: 14 } });
+    if (subtitle) setStyle(title ? 1 : 0, 0, { font: { bold: true, sz: 12 } });
+    if (period) setStyle((title ? 1 : 0) + (subtitle ? 1 : 0), 0, { font: { italic: true } });
+
+    keys.forEach((_, c) => {
+        if (tpl === "standard") setStyle(headRow, c, { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: hex } } });
+        else if (tpl === "classic") setStyle(headRow, c, { font: { bold: true }, border: { bottom: thin("000000") } });
+        else setStyle(headRow, c, { font: { bold: true }, fill: { fgColor: { rgb: "EEEEEE" } }, border: { top: thin("BFBFBF"), bottom: thin("BFBFBF"), left: thin("BFBFBF"), right: thin("BFBFBF") } });
+    });
+    rows.forEach((_, i) => {
+        const r = headRow + 1 + i;
+        const isBold = bold.has(i);
+        keys.forEach((__, c) => {
+            const s: any = {};
+            if (tpl === "compact") s.border = { top: thin("D9D9D9"), bottom: thin("D9D9D9"), left: thin("D9D9D9"), right: thin("D9D9D9") };
+            if (isBold) {
+                s.font = { bold: true };
+                if (tpl === "standard") s.fill = { fgColor: { rgb: "F0F0F0" } };
+                if (tpl === "classic") s.border = { top: thin("000000") };
             }
+            setStyle(r, c, s);
         });
     });
-
-    // Apply bold to title, subtitle and period headers
-    if (title) {
-        const titleCell = `A1`;
-        if (!ws[titleCell].s) ws[titleCell].s = {};
-        ws[titleCell].s.font = { bold: true, sz: 14 };
-    }
-    if (subtitle) {
-        const subtitleCell = `A${title ? 2 : 1}`;
-        if (!ws[subtitleCell].s) ws[subtitleCell].s = {};
-        ws[subtitleCell].s.font = { bold: true, sz: 12 };
-    }
-    if (period) {
-        const periodCell = `A${(title ? 1 : 0) + (subtitle ? 1 : 0) + 1}`;
-        if (!ws[periodCell].s) ws[periodCell].s = {};
-        ws[periodCell].s.font = { bold: true };
-    }
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Report");
@@ -130,18 +261,68 @@ const exportToPdf = async (
 ) => {
     const { default: jsPDF } = await import("jspdf");
     const { default: autoTable } = await import("@utils/autoTable");
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    doc.setFont("helvetica", "bold"); doc.setFontSize(13);
-    doc.text(title, 14, 14);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(120);
-    if (subtitle) doc.text(subtitle, 14, 20);
-    doc.text(`Generated: ${dayjs().format("DD MMM YYYY HH:mm")}`, 14, subtitle ? 25 : 20);
+    const { loadLogo } = await import("@utils/financeDocPdf");
+    const tpl = baseTemplate();
+    const doc = new jsPDF({ orientation: tpl === "classic" ? "portrait" : "landscape", unit: "mm", format: "a4" });
+    const pageW = doc.internal.pageSize.getWidth();
+
+    // Logo centred at the top (skipped when switched off, unset, or the image can't be
+    // loaded); the title block moves down below it.
+    const logo = await loadLogo(exportLogoUrl());
+    let top = 0;
+    if (logo) {
+        const maxH = 16, maxW = 50;
+        const scale = Math.min(maxW / logo.w, maxH / logo.h);
+        const lw = logo.w * scale, lh = logo.h * scale;
+        doc.addImage(logo.data, "PNG", (pageW - lw) / 2, 6, lw, lh);
+        top = lh + 4;
+    }
+    // With a logo the whole header is centred under it; without one the template decides
+    const centred = !!logo || tpl === "classic";
+    const x = centred ? pageW / 2 : 14;
+    const align = centred ? { align: "center" as const } : undefined;
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(tpl === "compact" ? 11 : 13);
+    doc.text(title, x, top + 14, align);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(tpl === "compact" ? 8 : 9); doc.setTextColor(120);
+    if (subtitle) doc.text(subtitle, x, top + 20, align);
+    doc.text(`Generated: ${dayjs().format("DD MMM YYYY HH:mm")}`, x, top + (subtitle ? 25 : 20), align);
     doc.setTextColor(0);
+
+    const primary = getPrimaryColor() || "#6C1C2C";
+    const rgb = (h: string): [number, number, number] => {
+        const m = h.replace("#", "").match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i);
+        return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [108, 28, 44];
+    };
+
+    const byTemplate: Record<BaseTemplate, any> = {
+        standard: {
+            styles: { fontSize: 8, cellPadding: 2 },
+            headStyles: { fillColor: rgb(primary), textColor: 255, fontStyle: "bold" },
+            alternateRowStyles: { fillColor: [248, 250, 255] },
+        },
+        classic: {
+            theme: "plain",
+            styles: { fontSize: 9, cellPadding: 2.4, textColor: 20 },
+            headStyles: { fillColor: [255, 255, 255], textColor: 0, fontStyle: "bold", lineWidth: { bottom: 0.4 }, lineColor: [0, 0, 0] },
+            // statement look: black text, no fills
+            didParseCell: (d: any) => {
+                if (d.section !== "body") return;
+                d.cell.styles.textColor = 20;
+                d.cell.styles.fillColor = [255, 255, 255];
+                if (d.cell.styles.fontStyle === "bold") { d.cell.styles.lineWidth = { top: 0.2 }; d.cell.styles.lineColor = [0, 0, 0]; }
+            },
+        },
+        compact: {
+            theme: "grid",
+            styles: { fontSize: 6.5, cellPadding: 1, lineColor: [210, 210, 210], lineWidth: 0.1 },
+            headStyles: { fillColor: [238, 238, 238], textColor: 0, fontStyle: "bold" },
+        },
+    };
+
     autoTable(doc, {
-        startY: subtitle ? 30 : 26, head: [head], body: body as any,
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [108, 28, 44], textColor: 255, fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [248, 250, 255] },
+        startY: top + (subtitle ? 30 : 26), head: [head], body: body as any,
+        ...byTemplate[tpl],
     });
     const pageCount = (doc as any).internal.getNumberOfPages();
     for (let i = 1; i <= pageCount; i++) {
@@ -319,7 +500,193 @@ export const splitProfitAndLoss = (data: ProfitAndLossResponse) => {
     };
 };
 
+// ── P&L statement templates ──────────────────────────────────────────────────
+// "standard" keeps the original colour-coded layout. The others render the
+// P&L as one statement: Classic (plain, indented accounts, bold totals),
+// Compact (same, dense) and Detailed (adds account code and % of income).
+type PLLine =
+    | { kind: "section"; label: string }
+    | { kind: "account"; label: string; code?: string; id?: string; amount: number }
+    | { kind: "total"; label: string; amount: number }
+    | { kind: "profit"; label: string; amount: number; grand?: boolean };
+
+const buildPLLines = (data: ProfitAndLossResponse): { lines: PLLine[]; income: number } => {
+    const s = splitProfitAndLoss(data);
+    const lines: PLLine[] = [];
+    const block = (label: string, rows: any[], total: number) => {
+        lines.push({ kind: "section", label });
+        rows.forEach((a) => lines.push({ kind: "account", label: a.account_name, code: a.account_code, id: a._id, amount: a.amount || 0 }));
+        lines.push({ kind: "total", label: `Total for ${label}`, amount: total });
+    };
+    block("Operating Income", s.incomeRows, s.totalOpInc);
+    block("Cost of Goods Sold", s.cogsRows, s.totalCogs);
+    lines.push({ kind: "profit", label: "Gross Profit", amount: s.grossProfit });
+    block("Operating Expense", s.opExpenseRows, s.totalOpExp);
+    lines.push({ kind: "profit", label: "Operating Profit", amount: s.opProfit });
+    if (s.nonOpIncRows.length) block("Non Operating Income", s.nonOpIncRows, s.totalNonOpInc);
+    if (s.nonOpExpRows.length) block("Non Operating Expense", s.nonOpExpRows, s.totalNonOpExp);
+    lines.push({ kind: "profit", label: "Net Profit/Loss", amount: s.netProfit, grand: true });
+    return { lines, income: s.totalOpInc };
+};
+
+const signed = (v: number) => (v < 0 ? `(${fmt(Math.abs(v))})` : fmt(v));
+const plPct = (v: number, income: number) => (income ? `${((v / income) * 100).toFixed(1)}%` : "—");
+const plPeriodLabel = (period?: { from?: string; to?: string }) =>
+    period?.from && period?.to
+        ? `From ${dayjs(period.from).format("DD/MM/YYYY")} To ${dayjs(period.to).format("DD/MM/YYYY")}`
+        : "";
+
+/** Print / Excel / PDF for the statement-style P&L templates, laid out like the screen. */
+const exportPLStatement = (
+    kind: "print" | "excel" | "pdf",
+    data: ProfitAndLossResponse,
+    template: Exclude<ReportTemplate, "standard">,
+    companyName: string,
+    period?: { from?: string; to?: string },
+) => {
+    const { lines, income } = buildPLLines(data);
+    const detailed = template === "detailed";
+    const periodLabel = plPeriodLabel(period) || dayjs().format("MMM YYYY");
+    const isBold = (l: PLLine) => l.kind !== "account";
+
+    if (kind === "print") {
+        const body = lines.map((l) => {
+            const code = detailed ? `<td style="color:#888;font-family:monospace">${l.kind === "account" ? escapeHtml(l.code || "") : ""}</td>` : "";
+            if (l.kind === "section") return `<tr>${code}<td colspan="${detailed ? 3 : 2}" style="font-weight:700">${escapeHtml(l.label)}</td></tr>`;
+            const amt = "amount" in l ? l.amount : 0;
+            const grand = l.kind === "profit" && l.grand;
+            const style = l.kind === "account"
+                ? "padding-left:28px;color:#2563eb"
+                : `font-weight:700;${grand ? "border-top:2px solid #000;font-size:13px" : "border-bottom:1px solid #ddd"}`;
+            const pctTd = detailed ? `<td class="num" style="color:#888">${plPct(amt, income)}</td>` : "";
+            return `<tr>${code}<td style="${style}">${escapeHtml(l.label)}</td><td class="num" style="${l.kind === "account" ? "color:#2563eb" : style}">${signed(amt)}</td>${pctTd}</tr>`;
+        }).join("");
+        const html = `
+            <div class="header-block" style="display:block;text-align:center">
+                <div style="font-size:13px;color:#555">${escapeHtml(companyName)}</div>
+                <div style="font-size:18px;font-weight:600;margin:2px 0">Profit and Loss</div>
+                <div class="subtitle">${escapeHtml(periodLabel)}</div>
+            </div>
+            <table>
+                <thead><tr>${detailed ? "<th>Code</th>" : ""}<th>Account</th><th class="num">Total</th>${detailed ? '<th class="num">% of Income</th>' : ""}</tr></thead>
+                <tbody>${body}</tbody>
+            </table>
+            <div style="font-size:9px;color:#999">**Amount is displayed in your base currency KES</div>`;
+        printSection(html, "Profit and Loss");
+        return;
+    }
+
+    if (kind === "excel") {
+        const rows = lines.map((l) => {
+            const amt = l.kind === "section" ? "" : l.amount;
+            const label = l.kind === "account" ? `    ${l.label}` : l.label;
+            return detailed
+                ? { Code: l.kind === "account" ? l.code || "" : "", Account: label, Total: amt, "% of Income": l.kind === "section" ? "" : plPct(l.amount, income) }
+                : { Account: label, Total: amt };
+        });
+        exportToExcel("profit_loss", rows, {
+            title: companyName, subtitle: "Profit and Loss", period: periodLabel,
+            boldRows: lines.map((l, i) => (isBold(l) ? i : -1)).filter((i) => i >= 0),
+        });
+        return;
+    }
+
+    const body = lines.map((l) => {
+        const bold = isBold(l) ? { fontStyle: "bold" } : {};
+        if (l.kind === "section") return [{ content: l.label, colSpan: detailed ? 4 : 2, styles: { fontStyle: "bold" } }];
+        const label = { content: l.kind === "account" ? `    ${l.label}` : l.label, styles: bold };
+        const amt = { content: signed(l.amount), styles: { ...bold, halign: "right" } };
+        return detailed
+            ? [l.kind === "account" ? l.code || "" : "", label, amt, { content: plPct(l.amount, income), styles: { halign: "right" } }]
+            : [label, amt];
+    });
+    exportToPdf("profit_loss", companyName, `Profit and Loss  |  ${periodLabel}`,
+        detailed ? ["Code", "Account", "Total (KES)", "% of Income"] : ["Account", "Total (KES)"], body);
+};
+
+const PLStatementView: React.FC<{
+    data: ProfitAndLossResponse;
+    template: Exclude<ReportTemplate, "standard">;
+    period?: { from?: string; to?: string };
+}> = ({ data, template, period }) => {
+    const { openLedger } = useLedger();
+    const sys = useSystemDetails();
+    const logoUrl = useReportLogo();
+    const { lines, income } = buildPLLines(data);
+    const detailed = template === "detailed";
+    const compact = template === "compact";
+    const LINK = "#2563eb";
+    const pct = (v: number) => plPct(v, income);
+    const periodLabel = plPeriodLabel(period);
+
+    const row: React.CSSProperties = compact
+        ? { display: "flex", alignItems: "center", padding: "4px 12px", fontSize: 12, borderBottom: "1px solid #f0f0f0" }
+        : { display: "flex", alignItems: "center", padding: "14px 30px", fontSize: 15 };
+    const amountCell: React.CSSProperties = { marginLeft: "auto", textAlign: "right", minWidth: 160, fontVariantNumeric: "tabular-nums" };
+    const pctCell: React.CSSProperties = { textAlign: "right", width: 90, color: "#8c8c8c", fontSize: 13, fontVariantNumeric: "tabular-nums" };
+
+    return (
+        <div style={{ maxWidth: 1010, margin: "0 auto", background: "#fff", color: "#000" }}>
+            <div style={{ textAlign: "center", padding: "18px 0 22px" }}>
+                {logoUrl && <img src={logoUrl} alt="" style={{ maxHeight: 56, maxWidth: 180, objectFit: "contain", marginBottom: 8 }} />}
+                <div style={{ fontSize: 14, color: "#595959" }}>{sys.BRAND_NAME1 || "Business"}</div>
+                <div style={{ fontSize: 20, fontWeight: 600, margin: "2px 0" }}>Profit and Loss</div>
+                {periodLabel && <div style={{ fontSize: 13, color: "#595959" }}>{periodLabel}</div>}
+            </div>
+
+            <div style={{ ...row, borderTop: "1px solid #e5e7eb", borderBottom: "1px solid #e5e7eb", fontSize: 12, fontWeight: 600, color: "#595959", textTransform: "uppercase", padding: "10px 30px" }}>
+                {detailed && <span style={{ width: 90 }}>Code</span>}
+                <span>Account</span>
+                <span style={amountCell}>Total</span>
+                {detailed && <span style={pctCell}>% of Income</span>}
+            </div>
+
+            {lines.map((l, i) => {
+                if (l.kind === "section") {
+                    return <div key={i} style={{ ...row, fontWeight: 700 }}>{detailed && <span style={{ width: 90 }} />}{l.label}</div>;
+                }
+                if (l.kind === "account") {
+                    return (
+                        <div
+                            key={i}
+                            onClick={l.id ? () => openLedger(l.id!) : undefined}
+                            style={{ ...row, color: LINK, cursor: l.id ? "pointer" : "default" }}
+                        >
+                            {detailed && <span style={{ width: 90, color: "#8c8c8c", fontSize: 12, fontFamily: "monospace" }}>{l.code}</span>}
+                            <span style={{ paddingLeft: 24 }}>{l.label}</span>
+                            <span style={amountCell}>{signed(l.amount)}</span>
+                            {detailed && <span style={pctCell}>{pct(l.amount)}</span>}
+                        </div>
+                    );
+                }
+                const grand = l.kind === "profit" && l.grand;
+                return (
+                    <div
+                        key={i}
+                        style={{
+                            ...row,
+                            fontWeight: 700,
+                            borderBottom: "1px solid #e5e7eb",
+                            ...(grand ? { borderTop: "2px solid #000", fontSize: 16, color: l.amount < 0 ? "#cf1322" : "#000" } : {}),
+                        }}
+                    >
+                        {detailed && <span style={{ width: 90 }} />}
+                        <span>{l.label}</span>
+                        <span style={{ ...amountCell, fontWeight: grand ? 700 : 400 }}>{signed(l.amount)}</span>
+                        {detailed && <span style={pctCell}>{pct(l.amount)}</span>}
+                    </div>
+                );
+            })}
+            <Text type="secondary" style={{ fontSize: 10, display: "block", padding: "8px 30px" }}>
+                **Amount is displayed in your base currency KES
+            </Text>
+        </div>
+    );
+};
+
 export const ProfitAndLossTable: React.FC<{ data: ProfitAndLossResponse; period?: { from?: string; to?: string } }> = ({ data, period }) => {
+    const template = useReportTemplate();
+    const logoUrl = useReportLogo();
     const { openLedger } = useLedger();
     const primaryColor = usePrimaryColor();
     const onAccountRow = (record: any) =>
@@ -624,9 +991,17 @@ export const ProfitAndLossTable: React.FC<{ data: ProfitAndLossResponse; period?
                         {data.is_profit ? "Net Profit" : "Net Loss"}: KES {fmt(Math.abs(netProfit))}
                     </Tag>
                 </Space>
-                <ExportDropdown onExcel={handleExcel} onPdf={handlePdf} onPrint={handlePrint} />
+                {template === "standard"
+                    ? <ExportDropdown onExcel={handleExcel} onPdf={handlePdf} onPrint={handlePrint} />
+                    : <ExportDropdown
+                        onExcel={() => exportPLStatement("excel", data, template, companyName, period)}
+                        onPdf={() => exportPLStatement("pdf", data, template, companyName, period)}
+                        onPrint={() => exportPLStatement("print", data, template, companyName, period)}
+                    />}
             </div>
 
+            {template !== "standard" ? <PLStatementView data={data} template={template} period={period} /> : <div style={{ maxWidth: 1010, margin: "0 auto" }}>
+            {logoUrl && <img src={logoUrl} alt="" style={{ display: "block", maxHeight: 56, maxWidth: 180, objectFit: "contain", margin: "0 auto 12px" }} />}
             {/* Income */}
             <Text strong style={{ fontSize: 13, display: "block", marginBottom: 6, color: "#389e0d" }}>Income</Text>
             <Table rowKey="account_code" dataSource={opIncRows.length ? opIncRows : revenueRows} pagination={false} size="small" style={{ marginBottom: 8 }} columns={amountCols("#389e0d")} onRow={onAccountRow}
@@ -698,6 +1073,7 @@ export const ProfitAndLossTable: React.FC<{ data: ProfitAndLossResponse; period?
             <Text type="secondary" style={{ fontSize: 10, display: "block", marginTop: 6 }}>
                 **Amount is displayed in your base currency KES
             </Text>
+            </div>}
         </>
     );
 };

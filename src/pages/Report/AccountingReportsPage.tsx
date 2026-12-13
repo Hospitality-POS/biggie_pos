@@ -1,7 +1,7 @@
 import React, { useState, useContext, useMemo } from "react";
 import {
     Space, Typography, Alert, Spin, Select, App, Empty, Card, Tabs, Tag, Table, Button,
-    Modal, Input, message,
+    Modal, Input, message, Checkbox,
 } from "antd";
 
 const { Option } = Select;
@@ -35,6 +35,8 @@ import {
     VATReportTable, CashFlowTable, AccountBalancesTable, CustomerStatementTable,
     SupplierStatementTable, ARAgingTable, APAgingTable,
     LedgerContext, splitProfitAndLoss,
+    ReportTemplate, REPORT_TEMPLATES, readReportTemplate, saveReportTemplate, ReportTemplateProvider,
+    readReportShowLogo, saveReportShowLogo,
 } from "./ReportTables";
 import dayjs, { Dayjs } from "dayjs";
 
@@ -273,7 +275,16 @@ const makeDefaultGLPeriod = (): GLPeriodValue => ({
 const AccountingReportsPage: React.FC = () => {
     const primaryColor = usePrimaryColor();
     const [activeTab, setActiveTab] = useState<ReportTab>("profit-loss");
-    
+
+    // Report template (layout for screen, print, PDF and Excel), remembered in this browser.
+    // "Detailed" is P&L-only; other reports show it as Classic.
+    const [reportTemplate, setReportTemplate] = useState<ReportTemplate>(readReportTemplate);
+    // Business logo on report headers (screen, print, PDF), remembered in this browser
+    const [showLogo, setShowLogo] = useState<boolean>(readReportShowLogo);
+    const templateOptions =REPORT_TEMPLATES.filter((t) => !t.plOnly || activeTab === "profit-loss");
+    const effectiveTemplate: ReportTemplate =
+        reportTemplate === "detailed" && activeTab !== "profit-loss" ? "classic" : reportTemplate;
+
     // Check if we're on the admin route (show branch filter) or branch route (hide branch filter)
     const isAdminRoute = window.location.pathname.startsWith('/admin/accounting/reports');
 
@@ -997,6 +1008,19 @@ const AccountingReportsPage: React.FC = () => {
                 title={<Space><BarChartOutlined style={{ fontSize: 18, color: primaryColor }} /><Text strong style={{ fontSize: 16 }}>Reports</Text></Space>}
                 extra={
                     <Space wrap align="center" size={8}>
+                        <Text type="secondary" style={{ fontSize: 12 }}>Template</Text>
+                        <Select
+                            value={effectiveTemplate}
+                            onChange={(t: ReportTemplate) => { setReportTemplate(t); saveReportTemplate(t); }}
+                            options={templateOptions}
+                            style={{ width: 200 }}
+                        />
+                        <Checkbox
+                            checked={showLogo}
+                            onChange={(e) => { setShowLogo(e.target.checked); saveReportShowLogo(e.target.checked); }}
+                        >
+                            Logo
+                        </Checkbox>
                         <Button icon={<DownloadOutlined />} onClick={handleExportCSV}>
                             Export CSV
                         </Button>
@@ -1056,7 +1080,9 @@ const AccountingReportsPage: React.FC = () => {
             )}
 
                 <Tabs activeKey={activeTab} onChange={(k) => setActiveTab(k as ReportTab)} type="card" size="small" items={tabItems} style={{ padding: "0 16px" }} tabBarStyle={{ marginBottom: 0 }} />
-                <div style={{ padding: 16 }}>{renderContent()}</div>
+                <div style={{ padding: 16 }}>
+                    <ReportTemplateProvider template={effectiveTemplate} showLogo={showLogo}>{renderContent()}</ReportTemplateProvider>
+                </div>
 
                 <Modal
                     title="Email Accounting Report"
