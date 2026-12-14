@@ -451,6 +451,16 @@ export const PERMISSIONS: Record<string, Permission> = {
     USERS_UPDATE_SUBSCRIPTION: { key: "USERS_UPDATE_SUBSCRIPTION", label: "Update Subscription Package", module: MODULES.USERS, action: "special", moduleScope: "core" },
     USERS_VERIFY_COMPANY_CODE: { key: "USERS_VERIFY_COMPANY_CODE", label: "Verify Company Code", module: MODULES.USERS, action: "special", moduleScope: "core" },
     USERS_FETCH_TENANT: { key: "USERS_FETCH_TENANT", label: "Fetch Tenant Details", module: MODULES.USERS, action: "read", moduleScope: "core" },
+    // Opens the Staff Management page (/staff-management). Admins always can; cashiers never can.
+    STAFF_MANAGEMENT_VIEW: { key: "STAFF_MANAGEMENT_VIEW", label: "Access Staff Management", module: MODULES.USERS, action: "read", moduleScope: "core" },
+    // Tabs inside Staff Management; without the permission the tab is hidden
+    STAFF_ROLES_VIEW: { key: "STAFF_ROLES_VIEW", label: "Staff Management: Roles tab", module: MODULES.USERS, action: "read", moduleScope: "core" },
+    STAFF_PERMISSIONS_VIEW: { key: "STAFF_PERMISSIONS_VIEW", label: "Staff Management: Permissions tab", module: MODULES.USERS, action: "read", moduleScope: "core" },
+    STAFF_DEPARTMENTS_VIEW: { key: "STAFF_DEPARTMENTS_VIEW", label: "Staff Management: Departments tab", module: MODULES.USERS, action: "read", moduleScope: "core" },
+    // Staff row actions (Edit = USERS_UPDATE, Delete = USERS_DELETE)
+    USERS_SUSPEND: { key: "USERS_SUSPEND", label: "Suspend / Reactivate User", module: MODULES.USERS, action: "special", moduleScope: "core" },
+    USERS_TERMINATE: { key: "USERS_TERMINATE", label: "Terminate / Reinstate User", module: MODULES.USERS, action: "special", moduleScope: "core" },
+    USERS_RESEND_CREDENTIALS: { key: "USERS_RESEND_CREDENTIALS", label: "Resend / Reset User Login Credentials", module: MODULES.USERS, action: "special", moduleScope: "core" },
 
     // ══════════════════════════════════════════════════════════════════════════
     // HR MODULE  (moduleScope: "hr")

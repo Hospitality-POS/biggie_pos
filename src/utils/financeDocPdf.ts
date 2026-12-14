@@ -70,7 +70,7 @@ const TONES: Record<DocTone, { fg: RGB; bg: RGB }> = {
 };
 
 /** Image URL → PNG data URL (SVG/WebP too); null when CORS blocks it or it's slow. */
-const loadLogo = (url?: string): Promise<{ data: string; w: number; h: number } | null> =>
+export const loadLogo = (url?: string): Promise<{ data: string; w: number; h: number } | null> =>
     new Promise((resolve) => {
         if (!url || typeof Image === "undefined") return resolve(null);
         const img = new Image();

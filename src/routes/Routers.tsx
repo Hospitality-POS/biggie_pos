@@ -80,6 +80,16 @@ const guardedPage = (Component: React.ComponentType, permission: string | string
   </PermissionRoute>
 );
 
+/**
+ * Staff Management: admins always; other roles need STAFF_MANAGEMENT_VIEW;
+ * cashiers never, even if their role was given the permission.
+ */
+const staffManagementPage = () => (
+  <PermissionRoute permission="STAFF_MANAGEMENT_VIEW" denyRoles={["cashier"]}>
+    {privatePage(UsersMainSettings)}
+  </PermissionRoute>
+);
+
 const guardedAdminPage = (Component: React.ComponentType, permission: string | string[]) => (
   <PermissionRoute permission={permission}>
     {adminPage(Component)}
@@ -609,12 +619,7 @@ const routes = sentryCreateBrowserRouter(
           element={guardedPage(UsersMainSettings, "USERS_VIEW")} />
 
         <Route path="staff-management" errorElement={<NotFound />}
-          element={
-            <Suspense fallback={fullscreenSpin}>
-              <AdminRoute><UsersMainSettings /></AdminRoute>
-            </Suspense>
-          }
-        />
+          element={staffManagementPage()} />
 
         <Route path="supplier-settings" errorElement={<NotFound />}
           element={guardedPage(SupplierMainSettings, "SUPPLIERS_VIEW")} />
@@ -918,14 +923,7 @@ const routes = sentryCreateBrowserRouter(
           element={guardedAdminPage(ShopManagement, "SHOPS_VIEW")} />
 
         <Route path="staff-management" errorElement={<NotFound />}
-          element={
-            <PermissionRoute permission="USERS_VIEW">
-              <Suspense fallback={fullscreenSpin}>
-                <AdminRoute><UsersMainSettings /></AdminRoute>
-              </Suspense>
-            </PermissionRoute>
-          }
-        />
+          element={staffManagementPage()} />
 
         <Route path="users-settings" errorElement={<NotFound />}
           element={guardedAdminPage(UsersMainSettings, "USERS_VIEW")} />
