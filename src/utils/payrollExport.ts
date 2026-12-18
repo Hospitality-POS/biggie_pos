@@ -824,8 +824,9 @@ const nssfId = (v: any) => String(v ?? '').replace(/[^A-Za-z0-9]+/g, '').toUpper
  *  - ID NO and NSSF NO as numeric cells (digits only)
  *  - SURNAME / OTHER NAMES / KRA PIN as text, no special characters
  *  - GROSS PAY a whole number (rounded UP to the shilling), VOLUNTARY empty
- * An NSSF NO that is not all digits (e.g. one ending in "X") is left blank so
- * the portal matches the member on ID NO instead, and the user is warned.
+ * An NSSF NO that is not all digits (e.g. one ending in "X") is never dropped:
+ * it is exported exactly as recorded, as a text cell, and the user is warned
+ * so they can correct it if the portal rejects the file.
  * Written as .xlsx, the same format as the template that uploads.
  */
 export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
@@ -849,12 +850,18 @@ export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
   const whole = (r: number, c: number, v: number) => put(r, c, { t: 'n', v });
   // Digits with no leading zero become numbers, as in the template; anything
   // else (passport numbers, leading zeros) stays text so nothing is lost.
+  // ID NO / KRA PIN / NSSF NO are left-aligned whether number or text cells,
+  // so the columns read consistently (alignment only — cell types unchanged).
+  const left = { alignment: { horizontal: 'left' } };
   const idCell = (r: number, c: number, v: string) => {
-    if (/^[1-9]\d{0,14}$/.test(v)) whole(r, c, Number(v));
-    else text(r, c, v);
+    if (/^[1-9]\d{0,14}$/.test(v)) put(r, c, { t: 'n', v: Number(v), s: left } as XLSX.CellObject);
+    else if (v) put(r, c, { t: 's', v, s: left } as XLSX.CellObject);
   };
 
-  headers.forEach((h, c) => text(0, c, h));
+  // Header row — dark, bold text
+  headers.forEach((h, c) =>
+    put(0, c, { t: 's', v: h, s: { font: { bold: true, color: { rgb: 'FF000000' } } } } as XLSX.CellObject)
+  );
   lines.forEach((line: any, i: number) => {
     const r = i + 1;
     const emp = empOf(line);
@@ -862,20 +869,26 @@ export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
     const label = nssfName(lineName(line)) || `row ${r + 1}`;
     const surname = nssfName(n.last) || nssfName(n.first);
     const others = nssfName(n.last ? n.other : n.middle);
-    const idNo = nssfId(emp.id_number);
-    let nssfNo = nssfId(emp.nssf_number);
-    if (nssfNo && !/^\d+$/.test(nssfNo)) {
-      badNssfNos.push(`${label} (${nssfNo})`);
-      nssfNo = '';
-    }
+    // ID NO, KRA PIN and NSSF NO are never dropped, even when not valid —
+    // clean digit values go in as numbers, anything else verbatim as text.
+    const idRaw = String(emp.id_number ?? '').trim();
+    const idDigits = nssfId(idRaw);
+    const idNo = /^\d+$/.test(idDigits) ? idDigits : idRaw;
+    const kraPin = String(emp.kra_pin ?? '').trim().toUpperCase();
+    // Keep the NSSF NO even when it is not valid — digits go in as they are,
+    // anything else is written verbatim as text.
+    const nssfRaw = String(emp.nssf_number ?? '').trim();
+    const nssfDigits = nssfId(nssfRaw);
+    const nssfNo = /^\d+$/.test(nssfDigits) ? nssfDigits : nssfRaw;
+    if (nssfNo && !/^\d+$/.test(nssfNo)) badNssfNos.push(`${label} (${nssfNo})`);
     if (!idNo && !nssfNo) missingIds.push(label);
 
     whole(r, 0, r);
     text(r, 1, surname);
     text(r, 2, others);
     idCell(r, 3, idNo);
-    text(r, 4, nssfId(emp.kra_pin));
-    if (nssfNo) whole(r, 5, Number(nssfNo));
+    idCell(r, 4, kraPin);
+    idCell(r, 5, nssfNo);
     // Round to cents first so float noise (25000.0000001) doesn't bump a shilling
     whole(r, 6, Math.ceil(Math.round(num(line.gross_salary) * 100) / 100));
     // VOLUNTARY (column H) stays empty, as in the template
@@ -897,7 +910,7 @@ export const exportNssfFiling = (payrolls: any[], employeeIds?: string[]) => {
   }
   if (badNssfNos.length) {
     message.warning(
-      `NSSF NO left blank (must be digits only) for: ${badNssfNos.slice(0, 5).join(', ')}${badNssfNos.length > 5 ? ` +${badNssfNos.length - 5} more` : ''}. NSSF will match them on ID NO — correct the number on the employee record.`,
+      `NSSF NO is not digits only for: ${badNssfNos.slice(0, 5).join(', ')}${badNssfNos.length > 5 ? ` +${badNssfNos.length - 5} more` : ''}. Exported as recorded — correct it on the employee record if the NSSF portal rejects the file.`,
       8
     );
   }

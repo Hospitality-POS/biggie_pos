@@ -11,6 +11,17 @@ const A4_H = 297;
 const FIT_ONE_PAGE_UP_TO = 1.4;
 
 export const saveCanvasAsA4Pdf = async (canvas: HTMLCanvasElement, filename: string) => {
+    (await buildCanvasA4Pdf(canvas)).save(filename);
+};
+
+// Same A4 layout as saveCanvasAsA4Pdf, returned as raw base64 (no data: prefix)
+// for email attachments.
+export const canvasToA4PdfBase64 = async (canvas: HTMLCanvasElement): Promise<string> => {
+    const uri = (await buildCanvasA4Pdf(canvas)).output("datauristring");
+    return uri.slice(uri.indexOf(",") + 1);
+};
+
+const buildCanvasA4Pdf = async (canvas: HTMLCanvasElement) => {
     const { default: jsPDF } = await import("jspdf");
     const imgData = canvas.toDataURL("image/png");
     const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
@@ -32,5 +43,5 @@ export const saveCanvasAsA4Pdf = async (canvas: HTMLCanvasElement, filename: str
             heightLeft -= A4_H;
         }
     }
-    pdf.save(filename);
+    return pdf;
 };

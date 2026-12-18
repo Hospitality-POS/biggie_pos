@@ -7,7 +7,7 @@ import {
 import {
   ArrowRightOutlined, CheckCircleOutlined, CreditCardOutlined,
   DollarOutlined, EditOutlined, FileSearchOutlined, FilePdfOutlined,
-  FileTextOutlined, PrinterOutlined, SaveOutlined,
+  FileTextOutlined, PrinterOutlined, SaveOutlined, MailOutlined,
   SafetyCertificateOutlined, WarningOutlined, ReloadOutlined, LinkOutlined, CopyOutlined,
 } from "@ant-design/icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +27,8 @@ import { THEME_C, getPrimaryColor } from "@utils/getPrimaryColor";
 import PrintBillModal from "@components/MODALS/PrintBillModal";
 import { usePrintDocument, DocumentType } from "@components/MODALS/Hooks/usePrintDocument";
 import { inlineImages } from "@utils/inlineImages";
-import { saveCanvasAsA4Pdf } from "@utils/invoicePdf";
+import { saveCanvasAsA4Pdf, canvasToA4PdfBase64 } from "@utils/invoicePdf";
+import { sendEmail } from "@services/emailReports";
 import DocumentPdfButton from "@components/ExportTemplate/DocumentPdfButton";
 import { downloadInvoicePaymentReceiptPdf, type DocBusiness } from "@utils/financeDocs";
 import { useDocumentBusiness } from "@hooks/useDocumentBusiness";
@@ -298,23 +299,100 @@ const ReceiptTab = ({
   const ref7 = useRef<HTMLDivElement>(null);
   const allRefs: Record<TemplateId, React.RefObject<HTMLDivElement>> = { 1: ref1, 2: ref2, 3: ref3, 4: ref4, 5: ref5, 6: ref6, 7: ref7 };
 
-  const handleDownloadPdf = async () => {
+  // Renders the selected template off-screen and captures it as a canvas —
+  // shared by Download PDF and Send via Email.
+  const captureSelected = async (): Promise<HTMLCanvasElement | null> => {
     const node = allRefs[selected]?.current;
-    if (!node) return;
+    if (!node) return null;
+    const html2canvas = (await import("html2canvas")).default;
+    const clone = node.cloneNode(true) as HTMLElement;
+    clone.style.position = "fixed";
+    clone.style.top = "-9999px";
+    clone.style.left = "-9999px";
+    clone.style.maxHeight = "none";
+    clone.style.overflow = "visible";
+    clone.style.width = "730px";
+    document.body.appendChild(clone);
     try {
-      const html2canvas = (await import("html2canvas")).default;
-      const clone = node.cloneNode(true) as HTMLElement;
-      clone.style.position = "fixed";
-      clone.style.top = "-9999px";
-      clone.style.left = "-9999px";
-      clone.style.maxHeight = "none";
-      clone.style.overflow = "visible";
-      clone.style.width = "730px";
-      document.body.appendChild(clone);
       // Logos are cross-origin — inline them so they aren't dropped from the capture
       await inlineImages(clone);
-      const canvas = await html2canvas(clone, { scale: 2, useCORS: true, allowTaint: true });
+      return await html2canvas(clone, { scale: 2, useCORS: true, allowTaint: true });
+    } finally {
       document.body.removeChild(clone);
+    }
+  };
+
+  // ── Send via Email ──
+  const party = resolveParty(record);
+  const docLabel = record.status === "Draft" ? "Quote" : "Invoice";
+  const docNo = record.order_no || record.invoice_no || record._id;
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailForm] = Form.useForm();
+
+  const openEmail = () => {
+    emailForm.setFieldsValue({
+      to: party.email || undefined,
+      cc: [],
+      recipientName: party.name && party.name !== "—" ? party.name : undefined,
+      intro: `Please find attached ${docLabel.toLowerCase()} <strong>${docNo}</strong>${record.grand_total != null ? ` for <strong>KES ${fmt(Number(record.grand_total) || 0)}</strong>` : ""}.`,
+    });
+    setEmailOpen(true);
+  };
+
+  const handleSendEmail = async () => {
+    const values = await emailForm.validateFields();
+    setEmailSending(true);
+    try {
+      const canvas = await captureSelected();
+      if (!canvas) {
+        message.error("Could not render the invoice preview");
+        return;
+      }
+      const content = await canvasToA4PdfBase64(canvas);
+      const ok = await sendEmail(
+        {
+          to: values.to.trim(),
+          cc: (values.cc || []).map((e: string) => e.trim()).filter(Boolean).map((email: string) => ({ email })),
+          recipientName: values.recipientName || undefined,
+          subject: `${docLabel} ${docNo}${sys?.BRAND_NAME1 ? ` from ${sys.BRAND_NAME1}` : ""}`,
+          bannerLabel: `${docLabel} ${docNo}`,
+          bannerType: "Sales",
+          intro: values.intro,
+          detailsTable: {
+            rows: [
+              { label: `${docLabel} No.`, value: String(docNo) },
+              ...(record.issue_date || record.createdAt
+                ? [{ label: "Date", value: dayjs(record.issue_date || record.createdAt).format("DD MMM YYYY") }]
+                : []),
+              ...(record.due_date ? [{ label: "Due Date", value: dayjs(record.due_date).format("DD MMM YYYY") }] : []),
+              { label: "Amount", value: `KES ${fmt(Number(record.grand_total) || 0)}` },
+              { label: "Status", value: displayStatus(record.status, record.due_date) || "—" },
+            ],
+            statusField: "Status",
+          },
+          outro: "Thank you for your business!",
+          attachments: [{
+            filename: `${docLabel}-${docNo}_${dayjs().format("YYYYMMDD")}.pdf`,
+            content,
+            contentType: "application/pdf",
+          }],
+        },
+        `${docLabel} emailed to ${values.to.trim()}`
+      );
+      if (ok) setEmailOpen(false);
+    } catch (e) {
+      console.error("Invoice email failed", e);
+      message.error("Failed to prepare the invoice PDF");
+    } finally {
+      setEmailSending(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    try {
+      const canvas = await captureSelected();
+      if (!canvas) return;
       await saveCanvasAsA4Pdf(canvas, `Invoice-${record.order_no || record._id}_${dayjs().format("YYYYMMDD")}.pdf`);
     } catch (e) {
       console.error("PDF download failed", e);
@@ -350,6 +428,43 @@ const ReceiptTab = ({
             style={{ background: C.primary, borderColor: C.primary, borderRadius: 6 }}>
             Download PDF
           </Button>
+          <Button icon={<MailOutlined />} onClick={openEmail} style={{ borderRadius: 6 }}>
+            Send via Email
+          </Button>
+          <Modal
+            title={`Email ${docLabel} ${docNo}`}
+            open={emailOpen}
+            onCancel={() => !emailSending && setEmailOpen(false)}
+            onOk={handleSendEmail}
+            okText="Send"
+            okButtonProps={{ icon: <MailOutlined />, loading: emailSending, style: { background: C.primary, borderColor: C.primary } }}
+            cancelButtonProps={{ disabled: emailSending }}
+            destroyOnClose
+          >
+            <Form form={emailForm} layout="vertical" preserve={false}>
+              <Form.Item name="to" label="To" rules={[{ required: true, message: "Enter a recipient email" }, { type: "email", message: "Enter a valid email" }]}
+                extra={!party.email ? `No email on the ${party.label.toLowerCase()} record — enter one.` : undefined}>
+                <Input placeholder="customer@example.com" />
+              </Form.Item>
+              <Form.Item name="cc" label="CC"
+                rules={[{
+                  validator: (_, v: string[] = []) =>
+                    v.every((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim()))
+                      ? Promise.resolve() : Promise.reject(new Error("Each CC must be a valid email")),
+                }]}>
+                <Select mode="tags" tokenSeparators={[",", " ", ";"]} placeholder="Optional — add emails" open={false} />
+              </Form.Item>
+              <Form.Item name="recipientName" label="Recipient name">
+                <Input placeholder="Optional" />
+              </Form.Item>
+              <Form.Item name="intro" label="Message">
+                <Input.TextArea rows={3} />
+              </Form.Item>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                The {docLabel.toLowerCase()} is attached as a PDF using the template selected below.
+              </Text>
+            </Form>
+          </Modal>
           <PrintBillModal
             cartDetails={record}
             data={(record.items || []).map((item: any) => ({
