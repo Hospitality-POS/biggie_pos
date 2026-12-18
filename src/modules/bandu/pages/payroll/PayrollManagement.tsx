@@ -442,19 +442,34 @@ const PayrollManagement: React.FC = () => {
 
   // Filing Templates tab — which payrolls/employees feed the NSSF/SHIF/PAYE
   // exports. Empty selections = everything (all departments, all payrolls,
-  // all employees).
-  const [filingDeptIds, setFilingDeptIds] = useState<string[]>([]);
+  // all employees). Only approved payrolls (approved → processed → paid) are
+  // ever offered or exported — drafts and pending approvals are not filed.
+  const [filingDeptIds, setFilingDeptIds] = useState<string[]>(filterDept ? [filterDept] : []);
   const [filingPayrollIds, setFilingPayrollIds] = useState<string[]>([]);
   const [filingEmployeeIds, setFilingEmployeeIds] = useState<string[]>([]);
 
+  // The department filter at the top pre-fills the Filing Templates
+  // department selection (still editable inside the tab).
+  React.useEffect(() => {
+    setFilingDeptIds(filterDept ? [filterDept] : []);
+    setFilingPayrollIds([]);
+    setFilingEmployeeIds([]);
+  }, [filterDept]);
+
+  const approvedPayrolls = React.useMemo(
+    () => (payrolls || []).filter((p: Payroll) => TAB_STATUS_MAP.approved.includes(p.status)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [payrolls]
+  );
+
   const filingPayrolls = React.useMemo(() => {
-    let list = payrolls || [];
+    let list = approvedPayrolls;
     if (filingDeptIds.length)
       list = list.filter((p: Payroll) => filingDeptIds.includes(String(p.department_id?._id || p.department_id)));
     if (filingPayrollIds.length)
       list = list.filter((p: Payroll) => filingPayrollIds.includes(p._id));
     return list;
-  }, [payrolls, filingDeptIds, filingPayrollIds]);
+  }, [approvedPayrolls, filingDeptIds, filingPayrollIds]);
 
   // Unique employees across the selected payrolls — powers the "Employees"
   // select so filing can be narrowed to specific people
@@ -3129,7 +3144,7 @@ const PayrollManagement: React.FC = () => {
               showIcon
               style={{ marginBottom: 16 }}
               message="Statutory filing files"
-              description="Download NSSF, SHIF (Excel), PAYE and HELB (CSV) filing files — prefilled from the selected payrolls, ready to update and upload to the respective portals."
+              description="Download NSSF, SHIF (Excel), PAYE and HELB (CSV) filing files — prefilled from the selected approved payrolls (drafts and pending approvals are excluded), ready to update and upload to the respective portals."
             />
             <div style={{ marginBottom: 16, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <Text strong>Departments:</Text>
@@ -3157,8 +3172,8 @@ const PayrollManagement: React.FC = () => {
                 value={filingPayrollIds}
                 onChange={(v) => setFilingPayrollIds(v)}
                 options={(filingDeptIds.length
-                  ? (payrolls || []).filter((p: Payroll) => filingDeptIds.includes(String(p.department_id?._id || p.department_id)))
-                  : payrolls || []
+                  ? approvedPayrolls.filter((p: Payroll) => filingDeptIds.includes(String(p.department_id?._id || p.department_id)))
+                  : approvedPayrolls
                 ).map((p: Payroll) => ({
                   value: p._id,
                   label: `${p.payroll_id} — ${p.department_id?.name || "—"} — ${p.period_label || ""} — ${STATUS_CONFIG[p.status]?.label || p.status}`,
