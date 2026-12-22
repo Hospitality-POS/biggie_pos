@@ -70,10 +70,25 @@ const SettingsShell: React.FC<SettingsShellProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const [availHeight, setAvailHeight] = useState<number | null>(null);
   useEffect(() => {
+    // Space the wrappers add below the shell (e.g. the page container's
+    // bottom padding). Left out, it makes the page itself scroll too, giving
+    // two scrollbars.
+    const spaceBelow = (el: HTMLElement) => {
+      let total = 0;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        total +=
+          (parseFloat(s.paddingBottom) || 0) +
+          (parseFloat(s.borderBottomWidth) || 0) +
+          (parseFloat(s.marginBottom) || 0);
+      }
+      return total;
+    };
     const update = () => {
       if (rootRef.current) {
+        const { top } = rootRef.current.getBoundingClientRect();
         setAvailHeight(
-          Math.max(320, window.innerHeight - rootRef.current.getBoundingClientRect().top)
+          Math.max(320, Math.floor(window.innerHeight - top - spaceBelow(rootRef.current)))
         );
       }
     };
