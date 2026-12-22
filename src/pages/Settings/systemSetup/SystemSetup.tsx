@@ -22,12 +22,15 @@ import {
   InboxOutlined,
   CreditCardOutlined,
   AimOutlined,
+  SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import InventoryControlsSettings from "./InventoryControlsSettings";
 import PayLaterSettings from "./PayLaterSettings";
 import { Tabs } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import Profile from "./Profile";
+import EtimsKeySettings from "./EtimsKeySettings";
+import { isTenantModuleEnabled } from "@utils/tenantModules";
 import PaymentDetailsSettings from "../paymentMethodLevel/PaymentDetailsSettings";
 import PaymentsMethodSettings from "../paymentMethodLevel/PaymentSettings";
 import PrinterSettings from "./PrinterSettings";
@@ -89,6 +92,8 @@ const SystemSetup: React.FC = () => {
   const can = makePermissionChecker(rolePermissions, user?.role === "admin");
   // Same gate the currencies nav item used before it moved here.
   const canSeeCurrencies = can("ACCOUNTING_COA_VIEW");
+  const hasEtims = isTenantModuleEnabled(tenant, "etims");
+  const isAdmin = user?.role === "admin" || !!(user as any)?.isAdmin;
 
   const sections = useMemo<SettingSection[]>(() => {
     const list: SettingSection[] = [
@@ -201,6 +206,20 @@ const SystemSetup: React.FC = () => {
         group: "General",
         render: () => <Profile />,
       },
+      ...(hasEtims
+        ? [
+            {
+              key: "etims",
+              label: "KRA eTIMS",
+              description: "This business's own DigiTax key for eTIMS invoices",
+              icon: <SafetyCertificateOutlined />,
+              color: "#16a34a",
+              bg: "#f0fdf4",
+              group: "General",
+              render: () => <EtimsKeySettings isAdmin={isAdmin} />,
+            },
+          ]
+        : []),
       {
         key: "notification-settings",
         label: "Notifications",
@@ -381,7 +400,7 @@ const SystemSetup: React.FC = () => {
     }
 
     return list;
-  }, [hasPOS, hasBandu, hasAccounting, isHotelMode, isHospitalMode, canSeeCurrencies, hasMteja]);
+  }, [hasPOS, hasBandu, hasAccounting, isHotelMode, isHospitalMode, canSeeCurrencies, hasMteja, hasEtims, isAdmin]);
 
   return (
     <SettingsShell

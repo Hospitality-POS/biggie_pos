@@ -77,8 +77,8 @@ export const createSystemSetup = async (data: ParamsType) => {
     // console.log("create..", response.data);
     message.success("System Setup created successfully");
     return response.data;
-  } catch (error) {
-    message.error("Failed to create a new System Setup");
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || "Failed to create a new System Setup");
   }
 };
 
@@ -90,8 +90,8 @@ export const updateSystemSetup = async (data: ParamsType) => {
     clearSystemSetupCache();
     //message.success("System Setup updated successfully");
     return response.data;
-  } catch (error) {
-    message.error("Failed to update System Setup");
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || "Failed to update System Setup");
   }
 };
 

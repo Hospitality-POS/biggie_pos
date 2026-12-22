@@ -15,7 +15,10 @@ import {
   FileTextOutlined, FilePdfOutlined, MoreOutlined,
   PrinterOutlined, UserOutlined, SafetyCertificateOutlined,
   DeleteOutlined, PlusOutlined, CopyOutlined, StopOutlined, SettingOutlined, NumberOutlined,
+  EyeOutlined, ReloadOutlined, CheckCircleOutlined, FileSearchOutlined,
 } from "@ant-design/icons";
+import { patchInvoice, verifyDigiTax } from "@services/accounting/invoice";
+import { refreshInvoiceEtr } from "@services/accounting/digiTax";
 import InvoiceAppearanceSettings from "@pages/Settings/systemSetup/InvoiceAppearanceSettings";
 import { getAllInvoices } from "@services/cart";
 import { fetchAllCustomers } from "@services/customers";
@@ -692,6 +695,8 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
   const [voidTarget, setVoidTarget] = useState<any>(null);
   const [voidReason, setVoidReason] = useState("");
   const [creditNoteTarget, setCreditNoteTarget] = useState<any>(null);
+  // Invoice opened from the ⋮ menu in a side drawer, on the chosen tab
+  const [viewTarget, setViewTarget] = useState<{ record: any; tab: string } | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedRowKeys, setExpandedRowKeys] = useState<React.Key[]>([]);
   const [mobileData, setMobileData] = useState<any[]>([]);
@@ -883,8 +888,84 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
     }
   };
 
-  // Row action menu for desktop
-  const getRowActionItems = (record: any) => [
+  // ── eTIMS actions (same as the ETR / DigiTax tab in the expanded row) ──
+  const afterEtrChange = (record: any) => {
+    queryClient.invalidateQueries({ queryKey: ["invoice", record._id] });
+    refreshTable();
+  };
+  const handleEtrRefresh = async (record: any) => {
+    const hide = message.loading("Refreshing eTIMS status…", 0);
+    try {
+      const res = await refreshInvoiceEtr(record._id);
+      if (res.success) message.success("eTIMS status refreshed");
+      else message.error(res.error || "eTIMS refresh failed");
+      afterEtrChange(record);
+    } finally {
+      hide();
+    }
+  };
+  const handleEtrVerify = async (record: any) => {
+    const hide = message.loading("Verifying with KRA…", 0);
+    try {
+      const res = await verifyDigiTax(record._id);
+      if (res?.verified) message.success("Invoice verified with KRA");
+      else message.warning("KRA hasn't confirmed this invoice yet. Try again shortly.");
+      afterEtrChange(record);
+    } catch (e: any) {
+      message.error(e?.response?.data?.message || "Failed to verify with KRA");
+    } finally {
+      hide();
+    }
+  };
+  const handleEtrRetry = async (record: any) => {
+    const hide = message.loading("Re-sending to eTIMS…", 0);
+    try {
+      await patchInvoice(record._id, { etr_enabled: true });
+      message.success("Sent to eTIMS again");
+      afterEtrChange(record);
+    } catch (e: any) {
+      message.error(e?.response?.data?.message || "Failed to re-send to eTIMS");
+    } finally {
+      hide();
+    }
+  };
+
+  // eTIMS state of a row, from its stored DigiTax response
+  const etrState = (record: any): "none" | "verified" | "failed" | "pending" => {
+    if (!record.etr_enabled) return "none";
+    const st = record.digitax?.submission_status;
+    if (st === "Verified" || st === "COMPLETED") return "verified";
+    if (st === "Failed" || st === "FAILED") return "failed";
+    return "pending";
+  };
+
+  // Row action menu for desktop: view first, then eTIMS, then edit / money / danger
+  const getRowActionItems = (record: any) => {
+    const isQuote = record.status === "Draft";
+    const etr = etrState(record);
+    const view = [
+      { key: "view:receipt", label: isQuote ? "View quote" : "View invoice", icon: <EyeOutlined /> },
+      ...(!isQuote ? [{ key: "view:payments", label: "Payments", icon: <DollarOutlined /> }] : []),
+      { key: "view:notes", label: "Credit / debit notes", icon: <FileSearchOutlined /> },
+      ...(etr !== "none" ? [{ key: "view:etr", label: "eTIMS details", icon: <SafetyCertificateOutlined /> }] : []),
+    ];
+    // Verify only reads from KRA, so it's offered whenever the sale has a
+    // Control Unit receipt, including to re-check a verified one
+    const canVerify = etr !== "failed" && !!record.digitax?.serial_number && !!record.digitax?.receipt_number;
+    const etims = etr === "none" ? [] : [
+      ...(etr === "pending" ? [{ key: "etr-refresh", label: "Refresh eTIMS status", icon: <ReloadOutlined /> }] : []),
+      ...(canVerify ? [{ key: "etr-verify", label: "Verify with KRA", icon: <CheckCircleOutlined /> }] : []),
+      ...(etr === "failed" ? [{ key: "etr-retry", label: "Retry eTIMS", icon: <ReloadOutlined /> }] : []),
+    ];
+    return [
+      { type: "group" as const, label: "View", children: view },
+      ...(etims.length ? [{ type: "divider" as const }, { type: "group" as const, label: "KRA eTIMS", children: etims }] : []),
+      { type: "divider" as const },
+      ...getEditActionItems(record),
+    ];
+  };
+
+  const getEditActionItems = (record: any) => [
     { key: "edit", label: "Edit", icon: <EditOutlined /> },
     ...(canRenumber(record) ? [{ key: "renumber", label: quotesOnly || record.status === "Draft" ? "Edit Quote No." : "Edit Invoice No.", icon: <NumberOutlined /> }] : []),
     ...(record.status !== "Voided" ? [{ key: "duplicate", label: "Duplicate", icon: <CopyOutlined /> }] : []),
@@ -912,6 +993,10 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
   ];
 
   const handleRowMenuClick = (key: any, record: any) => {
+    if (typeof key === "string" && key.startsWith("view:")) setViewTarget({ record, tab: key.slice(5) });
+    if (key === "etr-refresh") handleEtrRefresh(record);
+    if (key === "etr-verify") handleEtrVerify(record);
+    if (key === "etr-retry") handleEtrRetry(record);
     if (key === "edit") setEditTarget(record);
     if (key === "renumber") setRenumberTarget(record);
     if (key === "duplicate") handleDuplicate(record);
@@ -974,10 +1059,10 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
 
   const desktopColumns = [
     {
-      title: "Order / Quote No.", dataIndex: "order_no",
+      title: "Invoice / Quote", dataIndex: "order_no", key: "order_no",
       hideInSearch: false, copyable: true,
       render: (text: any, record: any) => (
-        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, whiteSpace: "nowrap" }}>
           {record.status === "Draft"
             ? <FileTextOutlined style={{ color: C.orange, fontSize: 13 }} />
             : <FileDoneOutlined style={{ color: C.blue, fontSize: 13 }} />}
@@ -986,37 +1071,34 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
       ),
     },
     {
-      title: "Status", dataIndex: "status", hideInSearch: true,
-      render: (status: any, record: any) => (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <StatusTag status={status} />
-          {record.status !== "Draft" && record.status !== "Voided" && (
-            record.journal_entry_id ? (
-              <Tag color="green" style={{ fontSize: 10, borderRadius: 4 }}>
-                Posted
-              </Tag>
-            ) : (
-              <Tag color="red" style={{ fontSize: 10, borderRadius: 4 }}>
-                Not Posted
-              </Tag>
-            )
-          )}
-          {record.status !== "Draft" && (
-            record.etr_enabled ? (
-              <Tag color="green" style={{ fontSize: 10, borderRadius: 4 }}>
-                ETR
-              </Tag>
-            ) : (
-              <Tag color="orange" style={{ fontSize: 10, borderRadius: 4 }}>
-                No ETR
-              </Tag>
-            )
-          )}
-        </div>
-      ),
+      // One status pill; the small notes below it only flag what needs
+      // attention (not posted, eTIMS failed) or confirm eTIMS is on.
+      title: "Status", dataIndex: "status", key: "status", hideInSearch: true,
+      render: (status: any, record: any) => {
+        const live = record.status !== "Draft" && record.status !== "Voided";
+        const etr = etrState(record);
+        const note = (text: string, color: string, title?: string) => (
+          <Tooltip title={title}>
+            <span style={{ fontSize: 11, color, fontWeight: 500, whiteSpace: "nowrap" }}>{text}</span>
+          </Tooltip>
+        );
+        return (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 3 }}>
+            <StatusTag status={status} />
+            {(live && !record.journal_entry_id) || etr !== "none" ? (
+              <div style={{ display: "flex", gap: 8, paddingLeft: 2 }}>
+                {live && !record.journal_entry_id && note("Not posted", C.red, "Not posted to accounting yet")}
+                {etr === "verified" && note("✓ eTIMS", C.green, "Verified on KRA eTIMS")}
+                {etr === "pending" && note("eTIMS pending", C.orange, "Sent to KRA eTIMS, waiting for confirmation")}
+                {etr === "failed" && note("eTIMS failed", C.red, record.digitax?.error_message || "KRA eTIMS rejected this invoice")}
+              </div>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
-      title: "Customer", dataIndex: ["customer_id", "customer_name"], hideInSearch: true,
+      title: "Customer", dataIndex: ["customer_id", "customer_name"], key: "customer", hideInSearch: true,
       render: (name: any, record: any) => {
         const customerName = record.customer_id?.company_name || record.customer_id?.customer_name || record.customer_id?.name || record.counterparty_name || name;
         return customerName
@@ -1047,7 +1129,7 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
       },
     },
     {
-      title: "Address", dataIndex: ["customer_id", "address"], hideInSearch: true,
+      title: "Address", dataIndex: ["customer_id", "address"], key: "address", hideInSearch: true,
       render: (address: any, record: any) => {
         const addr = address || record.customer_id?.address;
         if (!addr) return <Text style={{ color: C.subText }}>—</Text>;
@@ -1063,60 +1145,38 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
       },
     },
     {
-      title: "Issue Date", dataIndex: "issue_date", hideInSearch: true, valueType: "dateTime",
-      render: (_, record: any) => {
-        const text = record.issue_date;
-        console.log('Issue Date text:', text, 'type:', typeof text);
-        if (!text) return <Text style={{ fontSize: 12, color: C.subText }}>—</Text>;
-        
-        const date = dayjs(text);
-        console.log('Issue Date parsed:', date, 'isValid:', date.isValid());
+      title: "Issued", dataIndex: "issue_date", key: "issue_date", hideInSearch: true, valueType: "dateTime",
+      render: (_: any, record: any) => {
+        const date = record.issue_date ? dayjs(record.issue_date) : null;
         return (
-          <Text style={{ fontSize: 12, color: C.subText }}>
-            {date.isValid() ? date.format("DD MMM YYYY") : "Invalid date"}
+          <Text style={{ fontSize: 12, color: C.subText, whiteSpace: "nowrap" }}>
+            {date?.isValid() ? date.format("DD MMM YYYY") : "—"}
           </Text>
         );
       },
       sorter: (a: any, b: any) => new Date(a.issue_date || 0).getTime() - new Date(b.issue_date || 0).getTime(),
     },
     {
-      title: "Due Date", dataIndex: "due_date", hideInSearch: true, valueType: "dateTime",
-      render: (_, record: any) => {
-        const text = record.due_date;
-        if (!text) return <Text style={{ color: C.subText }}>—</Text>;
-        
-        const date = dayjs(text);
-        if (!date.isValid()) return <Text style={{ fontSize: 12, color: C.subText }}>Invalid date</Text>;
-        
-        const isOverdue = dayjs().isAfter(date, "day") && record.status !== "Draft" && record.amount_due > 0;
+      // Due date, with how overdue it is underneath (was its own column)
+      title: "Due", dataIndex: "due_date", key: "due_date", hideInSearch: true, valueType: "dateTime",
+      render: (_: any, record: any) => {
+        const date = record.due_date ? dayjs(record.due_date) : null;
+        if (!date?.isValid()) return <Text style={{ color: C.subText }}>—</Text>;
+
+        const days = dayjs().startOf("day").diff(date.startOf("day"), "day");
+        const overdue = days > 0 && isPayable(record) && balanceDue(record) > 0.001;
         return (
-          <Text style={{ fontSize: 12, color: isOverdue ? C.red : C.subText }}>
-            {date.format("DD MMM YYYY")}
-          </Text>
+          <div style={{ display: "flex", flexDirection: "column", whiteSpace: "nowrap" }}>
+            <Text style={{ fontSize: 12, color: overdue ? C.red : C.subText }}>{date.format("DD MMM YYYY")}</Text>
+            {overdue && (
+              <Text style={{ fontSize: 11, color: C.red, fontWeight: 600 }}>
+                {days} {days === 1 ? "day" : "days"} overdue
+              </Text>
+            )}
+          </div>
         );
       },
       sorter: (a: any, b: any) => new Date(a.due_date || 0).getTime() - new Date(b.due_date || 0).getTime(),
-    },
-    {
-      title: "Overdue (Days)", dataIndex: "due_date", hideInSearch: true, align: "right" as const, width: 120,
-      render: (_, record: any) => {
-        const text = record.due_date;
-        if (!text) return <Text style={{ color: C.subText }}>—</Text>;
-
-        const date = dayjs(text);
-        if (!date.isValid()) return <Text style={{ color: C.subText }}>—</Text>;
-
-        if (!isPayable(record) || record.amount_due <= 0 || !dayjs().isAfter(date, "day")) {
-          return <Text style={{ color: C.subText }}>—</Text>;
-        }
-
-        const days = dayjs().startOf("day").diff(date.startOf("day"), "day");
-        return (
-          <Text style={{ fontSize: 12, color: C.red, fontWeight: 600 }}>
-            {days} {days === 1 ? "day" : "days"}
-          </Text>
-        );
-      },
     },
     {
       title: "Table", dataIndex: ["table_id", "name"], key: "table",
@@ -1135,32 +1195,27 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
       render: (text: string) => <ClosedByTag username={text} />,
     },
     {
-      title: "Amount (KES)", dataIndex: "grand_total", hideInSearch: true, align: "right" as const,
-      render: (v: number) => <Text strong style={{ fontSize: 12 }}>{v ? `KES ${fmt(v)}` : "—"}</Text>,
+      // Currency is in the header, so amounts stay on one line
+      title: "Amount (KES)", dataIndex: "grand_total", key: "grand_total", hideInSearch: true, align: "right" as const,
+      render: (v: number) => <Text strong style={{ fontSize: 12, whiteSpace: "nowrap" }}>{v ? fmt(v) : "—"}</Text>,
     },
     {
-      title: "Balance Due", dataIndex: "amount_due", hideInSearch: true, align: "right" as const,
-      render: (v: number, record: any) => {
-        if (record.status === "Draft") return <Text style={{ color: C.subText }}>—</Text>;
-        // Calculate amount due including sales receipts
-        const regularPayments = (record.payments || record.payment_ids || []).reduce((s: number, p: any) => s + (p.amount || 0), 0);
-        const salesReceiptsTotal = (record.salesReceipts || []).reduce((s: number, r: any) => s + (r.grand_total || 0), 0);
-        const calculatedAmountDue = Math.max(0, (record.grand_total || 0) - regularPayments - salesReceiptsTotal);
-        return <Text strong style={{ fontSize: 12, color: calculatedAmountDue > 0 ? C.orange : C.green }}>KES {fmt(calculatedAmountDue)}</Text>;
+      title: "Balance (KES)", dataIndex: "amount_due", key: "amount_due", hideInSearch: true, align: "right" as const,
+      render: (_: number, record: any) => {
+        if (record.status === "Draft" || record.status === "Voided") return <Text style={{ color: C.subText }}>—</Text>;
+        const due = balanceDue(record);
+        return due > 0.001
+          ? <Text strong style={{ fontSize: 12, color: C.orange, whiteSpace: "nowrap" }}>{fmt(due)}</Text>
+          : <Text strong style={{ fontSize: 12, color: C.green }}>Paid</Text>;
       },
     },
     {
-      title: "Time Closed", dataIndex: "createdAt", hideInSearch: true, valueType: "dateTime",
-      render: (_, record: any) => {
-        const text = record.createdAt;
-        console.log('Time Closed text:', text, 'type:', typeof text);
-        if (!text) return <Text style={{ fontSize: 12, color: C.subText }}>—</Text>;
-        
-        const date = dayjs(text);
-        console.log('Time Closed parsed:', date, 'isValid:', date.isValid());
+      title: "Created", dataIndex: "createdAt", key: "createdAt", hideInSearch: true, valueType: "dateTime",
+      render: (_: any, record: any) => {
+        const date = record.createdAt ? dayjs(record.createdAt) : null;
         return (
-          <Text style={{ fontSize: 12, color: C.subText }}>
-            {date.isValid() ? date.format("DD MMM YYYY HH:mm") : "Invalid date"}
+          <Text style={{ fontSize: 12, color: C.subText, whiteSpace: "nowrap" }}>
+            {date?.isValid() ? date.format("DD MMM YYYY HH:mm") : "—"}
           </Text>
         );
       },
@@ -1180,7 +1235,7 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
         ),
     },
     {
-      title: "Actions", hideInSearch: true, key: "action", width: 60,
+      title: "", hideInSearch: true, key: "action", width: 56, fixed: "right" as const, align: "center" as const,
       render: (_: any, record: any) => (
         <div onClick={(e) => e.stopPropagation()}>
           <Dropdown
@@ -1320,6 +1375,17 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
           onChange: (page, pageSize) => setQueryParams({ page, limit: pageSize }),
         }}
         columns={desktopColumns as ProColumns<any>[]}
+        // Less-used columns start hidden; the ⚙ column settings bring them back
+        // (the choice is remembered on this device)
+        columnsState={{
+          persistenceKey: quotesOnly ? "pesa-quotes-columns-v2" : "pesa-invoices-columns-v2",
+          persistenceType: "localStorage",
+          defaultValue: {
+            address: { show: false },
+            "closed-by": { show: false },
+            createdAt: { show: false },
+          },
+        }}
         request={async () => {
           // The endpoint returns every match (no server paging) — the table
           // pages it client-side and the summary cards total it
@@ -1374,6 +1440,26 @@ const InvoicesTable = ({ quotesOnly = false }: { quotesOnly?: boolean }) => {
         dateFormatter="string"
         rowClassName={(record) => record.status === "Draft" ? "row-quote" : ""}
       />
+
+      <Drawer
+        title={viewTarget ? `${viewTarget.record.status === "Draft" ? "Quote" : "Invoice"} ${viewTarget.record.order_no || ""}` : ""}
+        open={!!viewTarget}
+        onClose={() => setViewTarget(null)}
+        width="min(96vw, 1040px)"
+        destroyOnHidden
+        styles={{ body: { padding: 0 } }}
+      >
+        {viewTarget && (
+          <ExpandedRowContent
+            key={`${viewTarget.record._id}:${viewTarget.tab}`}
+            record={viewTarget.record}
+            defaultTab={viewTarget.tab}
+            onOpenNote={handleOpenNote}
+            onPaymentsChanged={refreshTable}
+            inDrawer
+          />
+        )}
+      </Drawer>
 
       <Drawer
         title="Invoice Settings"

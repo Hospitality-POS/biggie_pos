@@ -275,6 +275,7 @@ const ReceiptTab = ({
   primaryColor,
   printProps,
   creditNotes,
+  fullHeight = false,
 }: {
   record: InvoiceDetailsInterface;
   sys: SystemDetails;
@@ -283,6 +284,8 @@ const ReceiptTab = ({
   primaryColor: string;
   printProps: any;
   creditNotes?: any[];
+  /** Show the whole preview instead of a 520px scroll box (in a drawer, which scrolls itself) */
+  fullHeight?: boolean;
 }) => {
   const [selected, setSelected] = useState<TemplateId>(1);
   const inv = record ? {
@@ -542,7 +545,7 @@ const ReceiptTab = ({
       {/* Live preview */}
       <div style={{
         border: `1px solid ${C.border}`, borderRadius: 8, overflow: "hidden",
-        maxHeight: 520, overflowY: "auto",
+        ...(fullHeight ? {} : { maxHeight: 520, overflowY: "auto" as const }),
         boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
       }}>
         {TEMPLATE_IDS.map((id) => {
@@ -2031,9 +2034,11 @@ export interface ExpandableInvoiceProps {
   defaultTab?: string;
   /** Called after a payment is edited so the list can refresh */
   onPaymentsChanged?: () => void;
+  /** Shown in a drawer, which scrolls: the invoice preview drops its own scroll box */
+  inDrawer?: boolean;
 }
 
-const ExpandableInvoice = ({ record, onOpenNote, defaultTab = "receipt", onPaymentsChanged }: ExpandableInvoiceProps) => {
+const ExpandableInvoice = ({ record, onOpenNote, defaultTab = "receipt", onPaymentsChanged, inDrawer = false }: ExpandableInvoiceProps) => {
   const isMobile = useIsMobile();
   const sys: SystemDetails = useSystemDetails();
   const [activeTab, setActiveTab] = useState(defaultTab);
@@ -2138,6 +2143,7 @@ const ExpandableInvoice = ({ record, onOpenNote, defaultTab = "receipt", onPayme
           primaryColor={primaryColor}
           printProps={printProps}
           creditNotes={notesData?.notes || []}
+          fullHeight={inDrawer}
         />
       ),
     },

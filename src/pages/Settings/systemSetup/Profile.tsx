@@ -39,6 +39,20 @@ const withLeadingZero = (v?: string | number | null) => {
   return /^[17]\d{8}$/.test(s) ? `0${s}` : s;
 };
 
+// A KRA PIN is a letter, 9 digits and a letter. "P" PINs belong to businesses,
+// "A" PINs to individuals; the business profile needs the business PIN.
+// Keep in step with biggie_api utils/kra-pin.js.
+const validateBusinessKraPin = (_: unknown, value?: string) => {
+  const pin = (value ?? "").replace(/\s+/g, "").toUpperCase();
+  if (!pin || /^P\d{9}[A-Z]$/.test(pin)) return Promise.resolve();
+  if (/^A\d{9}[A-Z]$/.test(pin)) {
+    return Promise.reject(
+      new Error("This is an individual KRA PIN (starts with A). Enter the business KRA PIN, which starts with P.")
+    );
+  }
+  return Promise.reject(new Error("Enter a valid business KRA PIN: P, then 9 digits, then a letter (e.g. P051234567X)."));
+};
+
 interface BankDetails {
   bank_name?: string | null;
   branch?: string | null;
@@ -324,9 +338,13 @@ function SystemSetup() {
           <Col xs={24} sm={24} md={12}>
             <ProFormText
               name="kra_pin"
-              label="KRA Pin"
-              placeholder="Enter KRA Pin"
+              label="Business KRA PIN"
+              placeholder="e.g. P051234567X"
+              tooltip="The business (P…) KRA PIN this business's eTIMS invoices are issued under."
+              normalize={(v?: string) => (typeof v === "string" ? v.replace(/\s+/g, "").toUpperCase() : v)}
+              rules={[{ validator: validateBusinessKraPin }]}
               fieldProps={{
+                maxLength: 11,
                 prefix: <NumberOutlined className="site-form-item-icon" />,
                 size: "large",
               }}
