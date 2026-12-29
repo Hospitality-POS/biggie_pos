@@ -14,6 +14,7 @@ export interface TenantModules {
     hasDala: boolean;  // tenant.modules.dala === true  →  Dala Property Management module
     hasPOS: boolean;   // tenant.pos_integration?.enabled === true  →  Duka by Base POS module
     hasSignature: boolean;  // tenant.modules.signature === true  →  E-Signature module
+    hasDispatch: boolean;  // comes with Duka: taking vehicle trips and deliveries in Base One App
     // Canonical branded properties
     hasDuka: boolean;
     hasPesa: boolean;
@@ -33,6 +34,7 @@ export const NO_TENANT_MODULES: TenantModules = {
     hasDala: false,
     hasPOS: false,
     hasSignature: false,
+    hasDispatch: false,
     hasDuka: false,
     hasPesa: false,
     hasBandu: false,
@@ -144,6 +146,7 @@ export function parseTenantModules(tenant: any): TenantModules {
         hasDala,
         hasPOS,
         hasSignature,
+        hasDispatch: hasPOS,
         hasDuka: hasPOS,
         hasPesa: hasAccounting,
         hasBandu: hasHR,
@@ -158,9 +161,9 @@ export function parseTenantModules(tenant: any): TenantModules {
 
 // ── Narrow to the products a role may use ─────────────────────────────────────
 // role.modules holds product scopes (pos = Duka, accounting = Pesa, crm = Mteja,
-// hr = Bandu, dala, signature). Empty or missing means no restriction. A role
+// hr = Bandu, dala, signature, dispatch = crew and riders). Empty or missing means no restriction. A role
 // can only narrow what the tenant has, never turn a product on.
-export type RoleModuleScope = "pos" | "accounting" | "crm" | "hr" | "dala" | "signature";
+export type RoleModuleScope = "pos" | "accounting" | "crm" | "hr" | "dala" | "signature" | "dispatch";
 
 const SCOPE_FLAG: Record<RoleModuleScope, keyof TenantModules> = {
     pos: "hasPOS",
@@ -169,6 +172,7 @@ const SCOPE_FLAG: Record<RoleModuleScope, keyof TenantModules> = {
     hr: "hasHR",
     dala: "hasDala",
     signature: "hasSignature",
+    dispatch: "hasDispatch",
 };
 
 export function restrictToRoleModules(mods: TenantModules, roleModules?: string[] | null): TenantModules {

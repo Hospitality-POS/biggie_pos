@@ -16,6 +16,7 @@ import SkeletonProductCard from "../../components/product/skeletonProductCard";
 import CategoryCard from "../../components/category/categoryCard";
 import CartDrawer from "../../components/cart/CartDrawer";
 import HospitalSidebar from "./HospitalSidebar";
+import BillingHeader from "./BillingHeader";
 import BarcodeScanPanel from "@modules/duka/pages/pos/Barcodescanner";
 import PurchasePackageModal from "../../components/MODALS/pro/PurchasePackageModal";
 
@@ -97,6 +98,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [categoryChosen, setCategoryChosen] = useState(false);
   const [selectedMainCategoryId, setSelectedMainCategoryId] = useState<string>("");
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>("");
   const [subcategories, setSubcategories] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -107,6 +109,8 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
   const [selectedPackage, setSelectedPackage] = useState<Package | null>(null);
 
   const primaryColor = usePrimaryColor();
+  // Hospital mode keeps to one light header; retail shares this page with the POS look
+  const simple = mode === "hospital";
   const tableId = id && id !== "tables" ? id : activeTable?._id ?? null;
 
   const {
@@ -171,6 +175,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
       setSelectedMainCategoryId(idValue);
       setSubcategories(main.sub_categories || []);
       setCategories(main.sub_categories?.[0]?.categories || []);
+      setSelectedSubcategoryId(main.sub_categories?.[0]?._id ?? "");
     }
     setSearchTerm("");
     setShowCategories(true);
@@ -180,6 +185,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
   const handleChangeSubCategory = (subcategoryid: string) => {
     const sub = subcategories.find((s) => s._id === subcategoryid);
     if (sub) setCategories((sub as any).categories || []);
+    setSelectedSubcategoryId(subcategoryid);
     setSearchTerm("");
     setShowCategories(true);
     setCategoryChosen(false);
@@ -241,12 +247,25 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
           flexDirection: "column",
           backgroundColor: "#ffffff",
           borderRadius: isMobile ? 0 : 8,
-          boxShadow: isMobile ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
+          boxShadow: isMobile || simple ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
           border: isMobile ? "none" : "1px solid #e2e8f0",
           overflow: "hidden",
         }}
       >
         {/* Unified POS Header */}
+        {simple ? (
+          <BillingHeader
+            primaryColor={primaryColor}
+            scanning={posMode === "scan"}
+            onScanningChange={(on) => setPosMode(on ? "scan" : "browse")}
+            departments={posMainCategories}
+            departmentId={selectedMainCategoryId}
+            onDepartment={handleChangeMainCategory}
+            sections={subcategories}
+            sectionId={selectedSubcategoryId}
+            onSection={handleChangeSubCategory}
+          />
+        ) : (
         <POSHeader
           shopName={shopName}
           primaryColor={primaryColor}
@@ -258,6 +277,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
           selectedCategoryId={selectedMainCategoryId}
           onSelectCategory={handleChangeMainCategory}
         />
+        )}
 
         {/* Content area */}
         <div
@@ -266,7 +286,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
             overflow: "hidden",
             display: "flex",
             flexDirection: "column",
-            backgroundColor: "#f8fafc",
+            backgroundColor: simple ? "#ffffff" : "#f8fafc",
           }}
         >
           {posMode === "scan" ? (
@@ -290,12 +310,12 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
                   }}
                 >
                   {/* Hospital sidebar */}
-                  <div style={{ flexShrink: 0, overflow: "hidden" }}>
+                  {!simple && <div style={{ flexShrink: 0, overflow: "hidden" }}>
                     <HospitalSidebar
                       subcategories={subcategories}
                       handleSubCategoryChange={handleChangeSubCategory}
                     />
-                  </div>
+                  </div>}
 
                   {/* Main content */}
                   <div
@@ -337,7 +357,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
                                 maxWidth: categories.length === 1 ? 280 : "none",
                                 border: "1px solid #e2e8f0",
                                 borderRadius: 8,
-                                borderTop: `3px solid ${primaryColor}`,
+                                borderTop: simple ? "1px solid #e2e8f0" : `3px solid ${primaryColor}`,
                                 width: "100%",
                                 margin: 0,
                               }}
@@ -520,7 +540,7 @@ const HospitalPage: React.FC<HospitalPageProps> = ({ mode = "hospital", topOffse
             height: "100%",
             backgroundColor: "#ffffff",
             borderRadius: 8,
-            boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
+            boxShadow: simple ? "none" : "0 2px 8px rgba(0,0,0,0.06)",
             border: "1px solid #e2e8f0",
             overflow: "hidden",
           }}

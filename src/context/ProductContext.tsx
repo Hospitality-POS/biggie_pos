@@ -42,6 +42,7 @@ export const PRODUCT_CONFIGS: Record<ProductKey, ProductConfig> = {
       "/employee-shift",
       "/petty-cash",
       "/refunds",
+      "/dispatch",
       "/table-settings",
       "/Category-settings",
       "/category-settings",

@@ -23,6 +23,7 @@ import {
   CreditCardOutlined,
   AimOutlined,
   SafetyCertificateOutlined,
+  CarOutlined,
 } from "@ant-design/icons";
 import InventoryControlsSettings from "./InventoryControlsSettings";
 import PayLaterSettings from "./PayLaterSettings";
@@ -42,6 +43,7 @@ import NotificationSettings from "./NotificationSettings";
 
 import HotelSettings from "./HotelSettings";
 import HealthcareSettings from "./HealthcareSettings";
+import DispatchSettings from "./DispatchSettings";
 import TransactionLocking from "./TransactionLocking";
 import PayrollSettings from "./PayrollSettings";
 import AccessSettings from "./AccessSettings";
@@ -396,6 +398,19 @@ const SystemSetup: React.FC = () => {
         bg: "#f0f9ff",
         group: "Healthcare",
         render: () => <HealthcareSettings />,
+      });
+    }
+
+    if (hasPOS) {
+      list.push({
+        key: "dispatch-settings",
+        label: "Dispatch",
+        description: "Vehicle trips, deliveries & alerts",
+        icon: <CarOutlined />,
+        color: "#ea580c",
+        bg: "#fff7ed",
+        group: "Dispatch",
+        render: () => <DispatchSettings />,
       });
     }
 

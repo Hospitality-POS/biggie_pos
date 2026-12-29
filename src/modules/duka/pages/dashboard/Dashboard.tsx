@@ -636,6 +636,7 @@ const Dashboard: React.FC = () => {
             isMobile={isMobile}
             hospital={hospital}
             hotel={hotel}
+            showDispatch
           />
         </Col>
       </Row>

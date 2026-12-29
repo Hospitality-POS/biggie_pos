@@ -37,6 +37,7 @@ import {
   DollarOutlined,
   FormOutlined,
   ProjectOutlined,
+  CarOutlined,
 } from "@ant-design/icons";
 import { useAppSelector } from "src/store";
 import React from "react";
@@ -49,6 +50,7 @@ import { fetchShop } from "@services/shops";
 import { useTenantModules } from "@hooks/useTenantModules";
 import { useFormsSettings } from "@hooks/useFormsSettings";
 import { useHealthcareSettings } from "@hooks/useHealthcareSettings";
+import { DISPATCH_BOARD_PERMISSIONS, useDispatchConfig } from "@hooks/useDispatchConfig";
 
 // ─── SVG tile helper ──────────────────────────────────────────────────────────
 export const makeTile = (color: string, pathD: string): string => {
@@ -144,7 +146,8 @@ const POS_ROUTE_PERMISSIONS: Record<string, string> = {
   "/pos/dashboard": "UNIFIED_DASHBOARD_VIEW|ORDERS_VIEW_DASHBOARD|HEALTHCARE_VISITS_VIEW|HEALTHCARE_INPATIENT_VIEW|HEALTHCARE_PRESCRIPTIONS_VIEW|HEALTHCARE_LAB_VIEW",
   "/duka/dashboard": "UNIFIED_DASHBOARD_VIEW|ORDERS_VIEW_DASHBOARD",
   "/dashboard": "UNIFIED_DASHBOARD_VIEW|ORDERS_VIEW_DASHBOARD",
-  "/tables": "CART_VIEW_ITEMS|HEALTHCARE_VISITS_VIEW|HEALTHCARE_PRESCRIPTIONS_VIEW|HEALTHCARE_LAB_VIEW|HEALTHCARE_CLAIMS_VIEW|HEALTHCARE_INPATIENT_VIEW",
+  "/tables": "CART_VIEW_ITEMS|HEALTHCARE_VISITS_VIEW|HEALTHCARE_PRESCRIPTIONS_VIEW|HEALTHCARE_LAB_VIEW|HEALTHCARE_CLAIMS_VIEW|HEALTHCARE_INPATIENT_VIEW|DISPATCH_AMBULANCE_VIEW|DISPATCH_AMBULANCE_MANAGE",
+  "/dispatch": DISPATCH_BOARD_PERMISSIONS.join("|"),
   "/orders": "ORDERS_VIEW",
   "/order-tracking": "ORDERS_VIEW",
   "/store": "PRODUCTS_VIEW",
@@ -344,6 +347,8 @@ export const useProLayoutNav = () => {
   const formsAddOn = useFormsSettings();
   // Healthcare: a chemist calls them Customers, clinics and hospitals Patients
   const { words: healthcareWords } = useHealthcareSettings();
+  // Ambulances and deliveries — only branches that switched one on
+  const dispatch = useDispatchConfig();
 
   const isAdminLayout = window.location.pathname.startsWith("/admin");
   const prefix = isAdminLayout ? "/admin" : "";
@@ -409,6 +414,7 @@ export const useProLayoutNav = () => {
     { path: p("/pos/dashboard"), name: "Dashboard", icon: <DashboardOutlined />, _bare: "/pos/dashboard" },
     { path: p("/tables"), name: homeRouteName, icon: homeRouteIcon, _bare: "/tables" },
     { path: p("/orders"), name: "Orders", icon: <CalculatorFilled />, _bare: "/orders" },
+    ...(dispatch.enabled ? [{ path: p("/dispatch"), name: dispatch.title, icon: <CarOutlined />, _bare: "/dispatch" }] : []),
     // Order Tracking is a tab on the Tables page (after Slots)
     // Shown in every mode, retail included
     {

@@ -1,4 +1,4 @@
-export type ModuleScope = "core" | "pos" | "hr" | "accounting" | "crm" | "dala" | "signature";
+export type ModuleScope = "core" | "pos" | "hr" | "accounting" | "crm" | "dala" | "signature" | "dispatch";
 
 // ─── Feature module names (UI grouping labels) ────────────────────────────────
 
@@ -82,6 +82,9 @@ export const MODULES = {
     HR_FORMS_PLANS: "HR · Employee Forms & Plans",
     // ── Healthcare add-on (clinics, pharmacies, hospitals) ──
     HEALTHCARE: "Healthcare",
+    // ── Dispatch: vehicle trips and deliveries ──
+    DISPATCH: "Dispatch board",
+    DISPATCH_CREW: "Dispatch crew & riders",
     CRM_FORMS: "CRM · Contact Forms",
 } as const;
 
@@ -894,6 +897,18 @@ export const PERMISSIONS: Record<string, Permission> = {
     HEALTHCARE_DEPOSITS: { key: "HEALTHCARE_DEPOSITS", label: "Take Inpatient Deposits & Send Bills to the POS", module: MODULES.HEALTHCARE, action: "special", moduleScope: "pos" },
     HEALTHCARE_ACCESS_LOG_VIEW: { key: "HEALTHCARE_ACCESS_LOG_VIEW", label: "View Who Opened Patient Records", module: MODULES.HEALTHCARE, action: "read", moduleScope: "pos" },
 
+    // ── Dispatch ──────────────────────────────────────────────────────────────
+    // The board is part of Duka; taking jobs is its own product (Base One App),
+    // so a rider's role can be limited to it. Keys match biggie_api
+    // services/dispatch/types.js.
+    DISPATCH_AMBULANCE_VIEW: { key: "DISPATCH_AMBULANCE_VIEW", label: "View Vehicle Trips", module: MODULES.DISPATCH, action: "read", moduleScope: "pos" },
+    DISPATCH_AMBULANCE_MANAGE: { key: "DISPATCH_AMBULANCE_MANAGE", label: "Create & Assign Vehicle Trips", module: MODULES.DISPATCH, action: "update", moduleScope: "pos" },
+    DISPATCH_DELIVERY_VIEW: { key: "DISPATCH_DELIVERY_VIEW", label: "View Deliveries", module: MODULES.DISPATCH, action: "read", moduleScope: "pos" },
+    DISPATCH_DELIVERY_MANAGE: { key: "DISPATCH_DELIVERY_MANAGE", label: "Create & Assign Deliveries", module: MODULES.DISPATCH, action: "update", moduleScope: "pos" },
+    DISPATCH_VEHICLES_MANAGE: { key: "DISPATCH_VEHICLES_MANAGE", label: "Add & Edit Vehicles", module: MODULES.DISPATCH, action: "update", moduleScope: "pos" },
+    DISPATCH_AMBULANCE_WORK: { key: "DISPATCH_AMBULANCE_WORK", label: "Take Vehicle Trips in Base One App", module: MODULES.DISPATCH_CREW, action: "special", moduleScope: "dispatch" },
+    DISPATCH_DELIVERY_WORK: { key: "DISPATCH_DELIVERY_WORK", label: "Take Deliveries in Base One App", module: MODULES.DISPATCH_CREW, action: "special", moduleScope: "dispatch" },
+
     // Mteja contact forms: consent, privacy, media release, waivers… for leads
     // and people who aren't customers
     MTEJA_FORMS_VIEW: { key: "MTEJA_FORMS_VIEW", label: "View Contact Forms", module: MODULES.CRM_FORMS, action: "read", moduleScope: "crm" },
@@ -923,6 +938,7 @@ const SHARED_MODULE_SCOPES: Partial<Record<string, ModuleScope[]>> = {
     [MODULES.GIFT_CARDS]: ["accounting", "dala"],
     [MODULES.SCHEDULES]: ["crm", "accounting", "hr"],
     [MODULES.SHIFTS]: ["hr"],
+    [MODULES.DISPATCH_CREW]: ["pos"],
 };
 
 Object.values(PERMISSIONS).forEach((p) => {
@@ -974,6 +990,7 @@ export const getPermissionsForTenant = (options: {
     hasDala?: boolean;
     hasPOS?: boolean;
     hasSignature?: boolean;
+    hasDispatch?: boolean;
 }): Permission[] => {
     const scopeEnabled = (scope: ModuleScope): boolean => {
         if (scope === "core") return true;
@@ -983,6 +1000,7 @@ export const getPermissionsForTenant = (options: {
         if (scope === "crm") return !!options.hasCRM;
         if (scope === "dala") return !!options.hasDala;
         if (scope === "signature") return !!options.hasSignature;
+        if (scope === "dispatch") return !!options.hasDispatch;
         return false;
     };
     return Object.values(PERMISSIONS).filter((p) => getPermissionScopes(p).some(scopeEnabled));
@@ -1001,6 +1019,7 @@ export const getPermissionsGroupedByModuleForTenant = (options: {
     hasDala?: boolean;
     hasPOS?: boolean;
     hasSignature?: boolean;
+    hasDispatch?: boolean;
 }): Record<string, Permission[]> =>
     getPermissionsForTenant(options).reduce<Record<string, Permission[]>>((acc, p) => {
         if (!acc[p.module]) acc[p.module] = [];
@@ -1059,6 +1078,9 @@ export const ROLE_PRESETS: Record<string, string[]> = {
         "HR_ATTENDANCE_RECONCILE",
         "HR_LEAVE_SEED_BALANCE",
         "CRM_BUDGETS_APPROVE",  // budget approval is senior management only
+        // Managers send crews and riders; they aren't on the list to be sent
+        "DISPATCH_AMBULANCE_WORK",
+        "DISPATCH_DELIVERY_WORK",
     ].includes(k)),
 
     /** CASHIER — POS / front-of-house operations only */
@@ -1366,6 +1388,21 @@ DIGITAX_MANAGER: [
     "ACCOUNTING_INVOICE_VIEW", "ACCOUNTING_INVOICE_VIEW_ONE",
     "DOCUMENTS_VIEW", "DOCUMENTS_VIEW_ONE",
     "NOTIFICATIONS_VIEW_MY", "NOTIFICATIONS_MARK_READ",
+],
+
+// ── Dispatch ─────────────────────────────────────────────────────────────────
+/** DISPATCH_VEHICLE_CREW — takes vehicle trips in Base One App, nothing else */
+DISPATCH_VEHICLE_CREW: ["DISPATCH_AMBULANCE_WORK", "NOTIFICATIONS_VIEW_MY", "NOTIFICATIONS_MARK_READ"],
+
+/** DISPATCH_RIDER — takes deliveries in Base One App, nothing else */
+DISPATCH_RIDER: ["DISPATCH_DELIVERY_WORK", "NOTIFICATIONS_VIEW_MY", "NOTIFICATIONS_MARK_READ"],
+
+/** DISPATCH_CONTROLLER — runs the dispatch board and the vehicles */
+DISPATCH_CONTROLLER: [
+    "DISPATCH_AMBULANCE_VIEW", "DISPATCH_AMBULANCE_MANAGE",
+    "DISPATCH_DELIVERY_VIEW", "DISPATCH_DELIVERY_MANAGE",
+    "DISPATCH_VEHICLES_MANAGE",
+    "NOTIFICATIONS_VIEW_MY", "NOTIFICATIONS_MARK_READ", "NOTIFICATIONS_MARK_ALL_READ",
 ],
 
 // ── Healthcare (hospital mode) ────────────────────────────────────────────────

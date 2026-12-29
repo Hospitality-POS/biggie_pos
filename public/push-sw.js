@@ -19,6 +19,7 @@ function pushTargetUrl(data) {
     return "/omnichannel?conversation=" + encodeURIComponent(data.conversation_id);
   }
   if (type.indexOf("leave_") === 0) return "/hr/leave";
+  if (type.indexOf("dispatch_") === 0) return "/dispatch";
   return "/notifications";
 }
 

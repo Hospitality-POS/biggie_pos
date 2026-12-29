@@ -19,11 +19,11 @@ import {
   Typography,
   message,
 } from "antd";
-import { CheckOutlined, DeleteOutlined, ExperimentOutlined, PlusOutlined, PrinterOutlined, ShoppingCartOutlined } from "@ant-design/icons";
+import { CheckOutlined, DeleteOutlined, ExperimentOutlined, PlusOutlined, PrinterOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import {
+  BILLS_QUERY_KEY,
   cancelLabOrder,
   collectSample,
   createLabTest,
@@ -31,7 +31,6 @@ import {
   fetchLabOrders,
   fetchLabTests,
   healthcareError,
-  markLabOrderBilled,
   saveLabResults,
   updateLabTest,
   type LabDepartment,
@@ -43,7 +42,7 @@ import {
 import { fetchAllSellableItems } from "@services/products";
 import { fetchShop } from "@services/shops";
 import { useHealthcareSettings } from "@hooks/useHealthcareSettings";
-import { LAB_STATUS_TAG, ageOf, money, patientName, printLabReport, useAddToBill, useHealthcareAccess } from "./shared";
+import { LAB_STATUS_TAG, ageOf, money, patientName, printLabReport, useHealthcareAccess } from "./shared";
 import PatientPickModal from "./PatientPickModal";
 import LabOrderModal from "./LabOrderModal";
 
@@ -202,12 +201,9 @@ const LabTab: React.FC = () => {
 /** One order: collect the sample, enter results, complete, print, bill. */
 export const LabOrderDrawer: React.FC<{ orderId: string | null; onClose: () => void }> = ({ orderId, onClose }) => {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const access = useHealthcareAccess();
-  const addToBill = useAddToBill();
   const [values, setValues] = useState<Record<string, Record<string, string>>>({});
   const [reports, setReports] = useState<Record<string, string>>({});
-  const [billing, setBilling] = useState(false);
   const shopId = localStorage.getItem("shopId");
   const { data: shop } = useQuery({ queryKey: ["shop", shopId], queryFn: () => fetchShop(shopId ?? ""), enabled: !!shopId });
   const permission = access.viewLab ? "HEALTHCARE_LAB_VIEW" : "HEALTHCARE_LAB_ORDER";
@@ -229,6 +225,7 @@ export const LabOrderDrawer: React.FC<{ orderId: string | null; onClose: () => v
     queryClient.invalidateQueries({ queryKey: ["healthcare-lab-orders"] });
     queryClient.invalidateQueries({ queryKey: ["healthcare-visits"] });
     queryClient.invalidateQueries({ queryKey: ["healthcare-visit"] });
+    queryClient.invalidateQueries({ queryKey: [BILLS_QUERY_KEY] });
   };
 
   const collect = useMutation({
@@ -279,25 +276,6 @@ export const LabOrderDrawer: React.FC<{ orderId: string | null; onClose: () => v
         }
       },
     });
-  };
-
-  const bill = async () => {
-    if (!order) return;
-    setBilling(true);
-    try {
-      const done = order.items.filter((i) => i.status === "completed");
-      const { slotName } = await addToBill(
-        done.map((i) => ({ product_id: i.product_id, product_type: i.product_type, name: i.name, quantity: 1, price: i.price }))
-      );
-      await markLabOrderBilled(order._id);
-      message.success(`Added to the bill${slotName ? ` on ${slotName}` : ""}`);
-      refresh();
-      navigate({ search: "?tab=billing" });
-    } catch (error) {
-      message.error((error as Error).message || "Couldn't add to the bill");
-    } finally {
-      setBilling(false);
-    }
   };
 
   const open = order && ["ordered", "sample_collected", "in_progress"].includes(order.status);
@@ -441,11 +419,6 @@ export const LabOrderDrawer: React.FC<{ orderId: string | null; onClose: () => v
                 }
               >
                 Print report
-              </Button>
-            )}
-            {access.labWork && order.status === "completed" && !order.billed_at && (
-              <Button icon={<ShoppingCartOutlined />} loading={billing} onClick={bill}>
-                Add to bill on POS ({money(order.items.filter((i) => i.status === "completed").reduce((s, i) => s + i.price, 0))})
               </Button>
             )}
             {order.billed_at && <Tag>Billed {dayjs(order.billed_at).format("DD MMM HH:mm")}</Tag>}

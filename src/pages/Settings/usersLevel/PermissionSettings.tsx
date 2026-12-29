@@ -44,6 +44,7 @@ const SCOPE_CFG: Record<ModuleScope, { color: string; bg: string; label: string 
     crm:        { color: C.green,  bg: "#f0fdf4", label: "CRM"        },
     dala:       { color: "#0ea5e9", bg: "#f0f9ff", label: "Dala"      },
     signature:  { color: C.primary, bg: C.primaryLight, label: "Signature" },
+    dispatch:   { color: "#ea580c", bg: "#fff7ed", label: "Dispatch"  },
 };
 
 // ── Permission chip ───────────────────────────────────────────────────────────
@@ -137,7 +138,7 @@ const ModulePanelHeader: React.FC<{
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 function PermissionSettings() {
-    const { hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature } = useTenantModules();
+    const { hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch } = useTenantModules();
 
     const [search, setSearch] = useState("");
     const [filterAction, setFilterAction] = useState<ActionType | "all">("all");
@@ -145,8 +146,8 @@ function PermissionSettings() {
 
     // All permissions scoped to this tenant's enabled modules
     const tenantPerms = useMemo(
-        () => getPermissionsForTenant({ hasHR, hasAccounting, hasCRM: hasMteja, hasDala, hasPOS, hasSignature }),
-        [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature]
+        () => getPermissionsForTenant({ hasHR, hasAccounting, hasCRM: hasMteja, hasDala, hasPOS, hasSignature, hasDispatch }),
+        [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch]
     );
 
     // A shared permission is badged with the first of its scopes this tenant
@@ -159,8 +160,9 @@ function PermissionSettings() {
         if (hasMteja) on.add("crm");
         if (hasDala) on.add("dala");
         if (hasSignature) on.add("signature");
+        if (hasDispatch) on.add("dispatch");
         return on;
-    }, [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature]);
+    }, [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch]);
 
     const displayScope = (p: Permission): ModuleScope =>
         getPermissionScopes(p).find((s) => enabledScopes.has(s)) ?? p.moduleScope;
@@ -201,8 +203,9 @@ function PermissionSettings() {
         if (hasMteja)      opts.push({ label: "CRM",         value: "crm"        });
         if (hasDala)       opts.push({ label: "Dala",        value: "dala"       });
         if (hasSignature)  opts.push({ label: "Signature",   value: "signature"  });
+        if (hasDispatch)   opts.push({ label: "Dispatch",    value: "dispatch"   });
         return opts;
-    }, [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature]);
+    }, [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch]);
 
     const totalModules  = new Set(tenantPerms.map((p) => p.module)).size;
 

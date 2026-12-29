@@ -2,8 +2,10 @@ import React, { useEffect, useState } from "react";
 import {
   Button,
   Card,
+  DatePicker,
   Descriptions,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -20,7 +22,7 @@ import {
 } from "antd";
 import { DeleteOutlined, ExperimentOutlined, FileTextOutlined, LoginOutlined, MedicineBoxOutlined, PlusOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import dayjs from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import {
   fetchVisit,
   healthcareError,
@@ -77,6 +79,8 @@ const VisitDrawer: React.FC<VisitDrawerProps> = ({ visitId, onClose }) => {
   const [claimForVisit, setClaimForVisit] = useState<string | null>(null);
   const [admitOpen, setAdmitOpen] = useState(false);
   const [referralOpen, setReferralOpen] = useState(false);
+  const [backDating, setBackDating] = useState(false);
+  const [cameAt, setCameAt] = useState<Dayjs | null>(null);
 
   const { data: visit, isLoading } = useQuery({
     queryKey: ["healthcare-visit", visitId],
@@ -103,6 +107,16 @@ const VisitDrawer: React.FC<VisitDrawerProps> = ({ visitId, onClose }) => {
       if (stage === "completed" || stage === "cancelled") onClose();
     },
     onError: (error) => message.error(healthcareError(error, "Couldn't move the patient")),
+  });
+
+  const backDate = useMutation({
+    mutationFn: (date: Dayjs) => updateVisit(visitId ?? "", { checked_in_at: date.toISOString() }),
+    onSuccess: () => {
+      message.success("Visit date changed");
+      setBackDating(false);
+      refresh();
+    },
+    onError: (error) => message.error(healthcareError(error, "Couldn't change the date")),
   });
 
   const vitalsMutation = useMutation({
@@ -145,6 +159,7 @@ const VisitDrawer: React.FC<VisitDrawerProps> = ({ visitId, onClose }) => {
   const closed = visit?.stage === "completed" || visit?.stage === "cancelled";
   const stages = visibleStages(settings, visit ? [visit.stage] : []);
   const stageIndex = stages.findIndex((s) => s.key === visit?.stage);
+  const nextStage = stageIndex >= 0 ? stages[stageIndex + 1] : undefined;
   const weight = Form.useWatch("weight_kg", vitalsForm);
   const height = Form.useWatch("height_cm", vitalsForm);
   const bmi = bmiOf(weight, height);
@@ -197,7 +212,7 @@ const VisitDrawer: React.FC<VisitDrawerProps> = ({ visitId, onClose }) => {
               {visit.payer}
               {visit.payer === "insurance" && visit.profile?.insurance?.provider ? ` · ${visit.profile.insurance.provider}` : ""}
             </Descriptions.Item>
-            <Descriptions.Item label="Checked in">{dayjs(visit.checked_in_at).format("DD MMM, HH:mm")}</Descriptions.Item>
+            <Descriptions.Item label="Checked in">{dayjs(visit.checked_in_at).format("DD MMM YYYY, HH:mm")}{visit.back_dated ? " (back-dated)" : ""}</Descriptions.Item>
             {!!visit.profile?.chronic_conditions?.length && (
               <Descriptions.Item label="Conditions" span={3}>
                 {visit.profile.chronic_conditions.map((c) => (
@@ -222,14 +237,58 @@ const VisitDrawer: React.FC<VisitDrawerProps> = ({ visitId, onClose }) => {
               />
               {access.manageVisits && (
                 <Space wrap>
-                  {stages.filter((s) => s.key !== visit.stage).map((s) => (
-                    <Button key={s.key} size="small" loading={stageMutation.isLoading} onClick={() => stageMutation.mutate({ stage: s.key })}>
-                      Send to {s.label}
-                    </Button>
-                  ))}
-                  <Button size="small" type="primary" loading={stageMutation.isLoading} onClick={() => stageMutation.mutate({ stage: "completed" })}>
-                    Complete visit
+                  <Button
+                    type="primary"
+                    loading={stageMutation.isLoading}
+                    onClick={() => stageMutation.mutate({ stage: nextStage?.key ?? "completed" })}
+                  >
+                    {nextStage ? `Send to ${nextStage.label}` : "Complete visit"}
                   </Button>
+                  <Dropdown
+                    trigger={["click"]}
+                    menu={{
+                      items: [
+                        ...stages
+                          .filter((s) => s.key !== visit.stage && s.key !== nextStage?.key)
+                          .map((s) => ({ key: s.key as string, label: `Send to ${s.label}` })),
+                        ...(nextStage ? [{ key: "completed", label: "Complete visit" }] : []),
+                      ],
+                      onClick: ({ key }) => stageMutation.mutate({ stage: key as VisitStage }),
+                    }}
+                  >
+                    <Button>Somewhere else</Button>
+                  </Dropdown>
+                  <Button
+                    onClick={() => {
+                      setCameAt(dayjs(visit.checked_in_at));
+                      setBackDating(true);
+                    }}
+                  >
+                    Back-date
+                  </Button>
+                  <Modal
+                    title="When did the patient come?"
+                    open={backDating}
+                    onCancel={() => setBackDating(false)}
+                    okText="Save date"
+                    okButtonProps={{ disabled: !cameAt }}
+                    confirmLoading={backDate.isLoading}
+                    onOk={() => cameAt && backDate.mutate(cameAt)}
+                    width={400}
+                  >
+                    <DatePicker
+                      aria-label="When the patient came"
+                      showTime={{ format: "HH:mm" }}
+                      format="DD MMM YYYY, HH:mm"
+                      value={cameAt}
+                      onChange={(d) => setCameAt(d)}
+                      disabledDate={(d) => d.isAfter(dayjs(), "day")}
+                      style={{ width: "100%" }}
+                    />
+                    <Text type="secondary" style={{ display: "block", marginTop: 8 }}>
+                      They stay on the same step.
+                    </Text>
+                  </Modal>
                 </Space>
               )}
             </Card>

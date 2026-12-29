@@ -107,6 +107,7 @@ const NON_CACHEABLE_ROUTES = [
     '/subscriptions',
     '/invoices',
     '/audit-logs',
+    '/dispatch', // a live board: an old copy would hide an unanswered job
 ];
 
 // Routes that should NOT trigger logout on 401 (Meta/Webhook APIs & Upstream Billing Gateway)
@@ -158,6 +159,12 @@ const METHOD_TO_ACTION: Record<string, string> = {
     delete: "delete",
 };
 
+// The branch's own settings (features, wording, receipts) shape every screen,
+// so any signed-in role may read them. Without this the matcher below takes
+// the URL for "Fetch Users by Shop" and blocks it. Changing settings, and
+// listing every branch's (…/all), stay guarded.
+const BRANCH_SETTINGS_URL = /\/users\/fetch-system-setting\/(?!all(?:[/?]|$))[^/?]+\/?(?:\?|$)/;
+
 const resolvePermissionKey = (
     url = '',
     method = 'get',
@@ -167,6 +174,7 @@ const resolvePermissionKey = (
 
     const action = METHOD_TO_ACTION[method.toLowerCase()];
     if (!action) return null;
+    if (action === "read" && BRANCH_SETTINGS_URL.test(url)) return null;
 
     const cleanUrl = url
         .replace(BASE_URL, '')
