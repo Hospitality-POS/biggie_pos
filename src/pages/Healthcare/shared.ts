@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchAllInventory } from "@services/inventory";
 import { useAppDispatch, useAppSelector } from "src/store";
 import { useRetailQueue } from "@context/RetailQueueContext";
-import { addItemToCart, createCart, getCart } from "../../features/Cart/CartActions";
+import { getAllTables } from "@services/tables";
+import { addItemToCart, createCart, getCart, updateCart } from "../../features/Cart/CartActions";
 import { escapeHtml } from "@utils/escapeHtml";
 import { makePermissionChecker } from "@utils/accessControl";
 import type { CartDetailsInterface } from "src/interfaces/CartDetailsTypes";
@@ -162,50 +163,87 @@ export interface BillLine {
   product_type?: "Product" | "Product_Inventory";
 }
 
+type OpenCart = { _id?: string; pending_print?: boolean; customer_id?: string | { _id?: string } | null; items?: unknown[] } | undefined;
+
 /**
- * Adds dispensed medicine to the cart on the POS's active patient slot, the
- * same way tapping the item on the POS does, so stock and payment work as
- * usual. Returns the slot's table id.
+ * Opens a patient's own bill on the POS and puts lines on it, the same way
+ * tapping the item does, so stock and payment work as usual. Never uses a
+ * slot that holds someone else's bill.
  */
-export const useAddToBill = () => {
+export const usePatientBill = () => {
   const dispatch = useAppDispatch();
-  const { activeTable } = useRetailQueue();
+  const { activeTable, setActiveTable } = useRetailQueue();
   const { user } = useAppSelector((state) => state.auth);
   const userId = (user as { id?: string; _id?: string } | null)?.id || (user as { _id?: string } | null)?._id || "";
 
-  return useCallback(
-    async (lines: BillLine[]) => {
-      const tableId = activeTable?._id;
-      if (!tableId) throw new Error("Open a patient slot on the POS first, then add the medicine to the bill.");
+  /** The slot with this patient's bill: the one already open, else a free one. */
+  const openBill = useCallback(
+    async (customer: { _id: string; name: string }, knownTableId?: string | null) => {
+      // Ask again: the loaded list doesn't know about bills paid since
+      const slots = (await getAllTables({})) as (NonNullable<typeof activeTable> & { isOccupied?: boolean; status?: string })[];
+      const known = slots.find((t) => t._id === knownTableId);
+      const free = slots.filter((t) => t._id !== activeTable?._id && !t.isOccupied && t.status !== "occupied");
+      const candidates = [known, activeTable, ...free].filter((t): t is NonNullable<typeof t> => !!t);
 
-      const current = await dispatch(getCart(tableId));
-      let cartId = (current.payload as { _id?: string } | undefined)?._id;
-      if (!cartId) {
-        const created = await dispatch(
-          createCart({ table_id: tableId, created_by: userId } as unknown as CartDetailsInterface)
-        );
-        cartId = (created.payload as { _id?: string } | undefined)?._id;
-        if (!cartId) throw new Error("Couldn't open a bill for this patient");
+      for (const slot of candidates) {
+        const cart = (await dispatch(getCart(slot._id))).payload as OpenCart;
+        const owner = typeof cart?.customer_id === "object" ? cart?.customer_id?._id : cart?.customer_id;
+        const theirs = owner === customer._id;
+        const empty = !cart?._id || (!owner && !cart.items?.length);
+        // A paid bill waiting to be printed can't take more
+        if (cart?.pending_print || (!theirs && !empty)) continue;
+
+        if (slot._id !== activeTable?._id) setActiveTable(slot);
+        let cartId = cart?._id;
+        if (!cartId) {
+          const created = await dispatch(
+            createCart({ table_id: slot._id, created_by: userId, customer_id: customer._id } as unknown as CartDetailsInterface)
+          );
+          cartId = (created.payload as OpenCart)?._id;
+          if (!cartId) throw new Error("Couldn't open a bill for this patient");
+        }
+        if (!theirs) {
+          const named = await dispatch(
+            updateCart({ cart: { _id: cartId, table_id: { _id: slot._id } }, data: { customer_id: customer._id, client_name: customer.name } } as never)
+          );
+          if (updateCart.rejected.match(named)) throw new Error("Couldn't put the patient's name on the bill");
+        }
+        return { cartId, tableId: slot._id, slotName: slot.name || "" };
       }
+      // Leave the screen on the bill it was on
+      if (activeTable) dispatch(getCart(activeTable._id));
+      throw new Error(
+        slots.length ? "Every slot has another patient's bill on it. Finish or clear one first." : "Add a slot in the shop's table settings first, then bill the patient."
+      );
+    },
+    [activeTable, dispatch, setActiveTable, userId]
+  );
 
+  /** Puts lines on an open bill. Returns the ones that couldn't be added. */
+  const addLines = useCallback(
+    async (bill: { cartId: string; tableId: string }, lines: BillLine[]) => {
+      const failed: BillLine[] = [];
       for (const line of lines) {
-        await dispatch(
+        const result = await dispatch(
           addItemToCart({
-            cart_id: cartId,
+            cart_id: bill.cartId,
             product_id: line.product_id,
             product_type: line.product_type ?? "Product_Inventory",
             price: line.price,
             created_by: userId,
             quantity: line.quantity,
             desc: line.name,
-            table_id: tableId,
+            table_id: bill.tableId,
           })
         );
+        if (addItemToCart.rejected.match(result)) failed.push(line);
       }
-      return { tableId, slotName: (activeTable as { name?: string } | null)?.name || "" };
+      return failed;
     },
-    [activeTable, dispatch, userId]
+    [dispatch, userId]
   );
+
+  return { openBill, addLines };
 };
 
 // ─── Dispensing labels ───────────────────────────────────────────────────────

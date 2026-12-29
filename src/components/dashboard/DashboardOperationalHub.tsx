@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useMemo, useState } from "react";
 import { ProCard } from "@ant-design/pro-components";
 import {
+  Alert,
   Tabs,
   Table,
   Badge,
@@ -23,10 +24,20 @@ import {
   ArrowRightOutlined,
   ShopOutlined,
   SearchOutlined,
+  CarOutlined,
+  PlusOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import { fmtK } from "@utils/formatters";
+import { useDispatchConfig } from "@hooks/useDispatchConfig";
+import { useOpenDispatchJobs } from "@hooks/useOpenDispatchJobs";
+import type { DispatchJob, DispatchType } from "@services/dispatch";
+import { PRIORITY_TAG, WORDS, ago, columnOf, statusLabel } from "@pages/Dispatch/shared";
+
+// Only loaded once someone opens a job or creates one
+const DispatchJobDrawer = lazy(() => import("@pages/Dispatch/JobDrawer"));
+const NewDispatchJobModal = lazy(() => import("@pages/Dispatch/NewJobModal"));
 
 const { Text } = Typography;
 
@@ -49,6 +60,8 @@ interface OperationalHubProps {
   hotel?: boolean;
   /** Show the Branch column (admin view spans several shops) */
   showBranch?: boolean;
+  /** Show the Dispatch tab. Dispatch runs per branch, so not for views across several. */
+  showDispatch?: boolean;
 }
 
 const PAGE_SIZE = 8;
@@ -139,6 +152,7 @@ const DashboardOperationalHub: React.FC<OperationalHubProps> = ({
   hospital = false,
   hotel = false,
   showBranch = false,
+  showDispatch = false,
 }) => {
   const detectedMobile = useIsMobileHook();
   const isMobile = isMobileProp !== undefined ? isMobileProp : detectedMobile;
@@ -197,6 +211,21 @@ const DashboardOperationalHub: React.FC<OperationalHubProps> = ({
     () => purchaseOrders.filter((p: any) => matches(q, p.po_number, clean(p.supplier_name), clean(p.shop_name))),
     [purchaseOrders, q]
   );
+
+  // ── Dispatch: open vehicle trips and deliveries of this branch ─────────────
+  const dispatch = useDispatchConfig();
+  const dispatchTypes = showDispatch ? dispatch.types : [];
+  const { jobs, isLoading: jobsLoading, isError: jobsFailed } = useOpenDispatchJobs(dispatchTypes, activeTab === "dispatch");
+  const [openJob, setOpenJob] = useState<DispatchJob | null>(null);
+  const [creating, setCreating] = useState<DispatchType | null>(null);
+  const typeOf = (key?: DispatchType | null) => dispatchTypes.find((t) => t.key === key);
+  const goingOn = (j: DispatchJob) => j.crew.filter((c) => c.response !== "declined").map((c) => c.name).join(", ");
+  const jobRows = jobs
+    .filter((j) => matches(q, j.job_number, j.contact_name, j.contact_phone, j.pickup.address, j.dropoff.address, goingOn(j), j.vehicle?.name, j.vehicle?.plate))
+    // what needs someone first, then the oldest
+    .sort((a, b) => Number(columnOf(b) === "pending") - Number(columnOf(a) === "pending") || a.createdAt.localeCompare(b.createdAt));
+  const jobsNeedingCrew = jobs.filter((j) => columnOf(j) === "pending").length;
+  const jobsWaiting = jobs.filter((j) => columnOf(j) === "offered").length;
 
   // ── Columns ────────────────────────────────────────────────────────────────
   const orderIdCell = (_: any, r: any) => (
@@ -445,6 +474,43 @@ const DashboardOperationalHub: React.FC<OperationalHubProps> = ({
         },
       ].filter(Boolean);
 
+  const jobCell = (_: any, j: DispatchJob) => (
+    <div style={{ lineHeight: 1.3 }}>
+      <Button type="link" size="small" onClick={() => setOpenJob(j)} style={{ padding: 0, height: "auto", fontWeight: 600 }}>
+        {j.job_number}
+      </Button>
+      {j.priority !== "normal" && (
+        <Tag color={PRIORITY_TAG[j.priority]} bordered={false} style={{ marginInlineStart: 6, fontSize: 11 }}>
+          {j.priority}
+        </Tag>
+      )}
+      <div>
+        <Muted>{ago(j.createdAt)}</Muted>
+      </div>
+    </div>
+  );
+  const jobStatusCell = (_: any, j: DispatchJob) => {
+    const type = typeOf(j.type);
+    if (!type) return <Dash />;
+    if (j.alert.unanswered) return <StatusTag color="error" label="Nobody accepted" />;
+    const color = { pending: "error", offered: "warning", accepted: "success" }[j.status] ?? "processing";
+    return <StatusTag color={color} label={statusLabel(type, j.status)} />;
+  };
+  const textCell = (v?: string) => (v ? <Text style={{ fontSize: 12 }}>{v}</Text> : <Dash />);
+  const jobColumns: any[] = isMobile
+    ? [
+        { title: "Job", key: "job", render: jobCell },
+        { title: "Status", key: "status", width: 140, render: jobStatusCell },
+      ]
+    : [
+        { title: "Job", key: "job", width: 170, render: jobCell },
+        { title: "Status", key: "status", width: 150, render: jobStatusCell },
+        { title: "From", key: "from", ellipsis: true, render: (_: any, j: DispatchJob) => textCell(j.pickup.address) },
+        { title: "To", key: "to", ellipsis: true, render: (_: any, j: DispatchJob) => textCell(j.dropoff.address) },
+        { title: "Crew", key: "crew", ellipsis: true, render: (_: any, j: DispatchJob) => textCell(goingOn(j)) },
+        { title: "Vehicle", key: "vehicle", width: 140, ellipsis: true, render: (_: any, j: DispatchJob) => textCell(j.vehicle?.name) },
+      ];
+
   // ── Shared table chrome ───────────────────────────────────────────────────
   const renderTable = (columns: any[], rows: any[], keyField: (r: any, i?: number) => string, empty: React.ReactNode) => (
     <Table
@@ -596,7 +662,61 @@ const DashboardOperationalHub: React.FC<OperationalHubProps> = ({
         </div>
       ),
     },
+    ...(dispatchTypes.length
+      ? [
+          {
+            key: "dispatch",
+            label: tabLabel(<CarOutlined />, "Dispatch", "Dispatch", jobs.length, jobsNeedingCrew > 0 ? "#ef4444" : "#0ea5e9"),
+            children: (
+              <div>
+                {jobsFailed && (
+                  <Alert type="error" showIcon message="This list is not up to date. Check your connection." style={{ marginBottom: 12 }} />
+                )}
+                {jobs.length > 0 && (
+                  <Row gutter={[8, 8]} style={{ marginBottom: 12 }}>
+                    <Col xs={8} sm={6}>
+                      <StatTile label="Needs Someone" value={jobsNeedingCrew} color={jobsNeedingCrew > 0 ? "#ef4444" : INK} isMobile={isMobile} />
+                    </Col>
+                    <Col xs={8} sm={6}>
+                      <StatTile label="Waiting" value={jobsWaiting} color={jobsWaiting > 0 ? "#f59e0b" : INK} isMobile={isMobile} />
+                    </Col>
+                    <Col xs={8} sm={6}>
+                      <StatTile label="Under Way" value={jobs.length - jobsNeedingCrew - jobsWaiting} color="#10b981" isMobile={isMobile} />
+                    </Col>
+                  </Row>
+                )}
+                {dispatchTypes.some((t) => t.can_manage) && (
+                  <Space size={8} wrap style={{ marginBottom: 10 }}>
+                    {dispatchTypes
+                      .filter((t) => t.can_manage)
+                      .map((t) => (
+                        <Button key={t.key} size="small" icon={<PlusOutlined />} onClick={() => setCreating(t.key)}>
+                          {WORDS[t.key].create}
+                        </Button>
+                      ))}
+                  </Space>
+                )}
+                {toolbar("Search job, place, crew…", "Open dispatch board", "/dispatch")}
+                {jobsLoading ? (
+                  <Skeleton active paragraph={{ rows: 3 }} />
+                ) : (
+                  renderTable(
+                    jobColumns,
+                    jobRows,
+                    (r) => r._id,
+                    jobsFailed ? <span /> : (
+                      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing out right now" style={{ padding: "24px 0" }} />
+                    )
+                  )
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
+  const openJobType = typeOf(openJob?.type);
+  const creatingType = typeOf(creating);
 
   return (
     <ProCard
@@ -643,6 +763,10 @@ const DashboardOperationalHub: React.FC<OperationalHubProps> = ({
           size={isMobile ? "small" : "middle"}
         />
       )}
+      <Suspense fallback={null}>
+        {openJob && openJobType && <DispatchJobDrawer type={openJobType} jobId={openJob._id} onClose={() => setOpenJob(null)} />}
+        {creatingType && <NewDispatchJobModal type={creatingType} open onClose={() => setCreating(null)} />}
+      </Suspense>
     </ProCard>
   );
 };

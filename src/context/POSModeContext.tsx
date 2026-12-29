@@ -33,6 +33,10 @@ const normaliseMode = (raw: string | null): POSMode => {
     return 'restaurant'; // Default to restaurant
 };
 
+// The last known mode of each branch, for when it can't be read right now
+const rememberedKey = (shopId: string) => `posMode:${shopId}`;
+const RETRY_MS = 3000;
+
 export const POSModeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [posMode, setPOSModeState] = useState<POSMode>(
         () => normaliseMode(localStorage.getItem('posMode'))
@@ -40,19 +44,34 @@ export const POSModeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const [isModeLoading, setIsModeLoading] = useState(true);
     const lastShopId = useRef<string | null>(null);
 
-    const fetchAndSetMode = (shopId: string) => {
-        setIsModeLoading(true);
+    const retryTimer = useRef<ReturnType<typeof setTimeout>>();
+
+    const fetchAndSetMode = (shopId: string, retrying = false) => {
+        clearTimeout(retryTimer.current);
+        if (!retrying) setIsModeLoading(true);
         fetchShop(shopId)
             .then(shop => {
+                if (lastShopId.current !== shopId) return;
                 const mode = normaliseMode(shop?.pos_mode);
                 setPOSModeState(mode);
                 localStorage.setItem('posMode', mode);
+                localStorage.setItem(rememberedKey(shopId), mode);
+                setIsModeLoading(false);
             })
             .catch(err => {
-                console.error('POSModeContext: fetch failed:', err);
-            })
-            .finally(() => {
+                if (lastShopId.current !== shopId) return;
+                console.error('POSModeContext: fetch failed, trying again:', err);
+                // Never keep the previous branch's mode: a hospital must not
+                // open as the shop someone was in before
+                const mode = normaliseMode(localStorage.getItem(rememberedKey(shopId)));
+                setPOSModeState(mode);
+                localStorage.setItem('posMode', mode);
                 setIsModeLoading(false);
+                // Only while signed in to that branch: signing out clears it
+                retryTimer.current = setTimeout(() => {
+                    if (localStorage.getItem('shopId') === shopId) fetchAndSetMode(shopId, true);
+                    else if (lastShopId.current === shopId) lastShopId.current = null;
+                }, RETRY_MS);
             });
     };
 
@@ -98,6 +117,7 @@ export const POSModeProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return () => {
             clearInterval(interval);
             clearTimeout(timeout);
+            clearTimeout(retryTimer.current);
         };
     }, []);
 

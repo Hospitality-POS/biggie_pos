@@ -64,6 +64,7 @@ const SCOPE_CFG: Record<string, { color: string; bg: string; antColor: string; l
   crm: { color: C.teal, bg: "#f0fdfa", antColor: "cyan", label: "CRM" },
   dala: { color: C.orange, bg: "#fff7ed", antColor: "orange", label: "Dala" },
   signature: { color: C.red, bg: "#fef2f2", antColor: "red", label: "Signature" },
+  dispatch: { color: C.orange, bg: "#fff7ed", antColor: "volcano", label: "Dispatch" },
 };
 
 // ── Products a role can be limited to ─────────────────────────────────────────
@@ -74,6 +75,7 @@ const PRODUCTS: { scope: RoleModuleScope; flag: keyof TenantModules; name: strin
   { scope: "hr", flag: "hasHR", name: "Bandu", desc: "HR & payroll" },
   { scope: "dala", flag: "hasDala", name: "Dala", desc: "Property management" },
   { scope: "signature", flag: "hasSignature", name: "Signature", desc: "E-signatures" },
+  { scope: "dispatch", flag: "hasDispatch", name: "Dispatch", desc: "Vehicle crew & riders, in Base One App" },
 ];
 
 const productName = (scope: string) =>
@@ -106,8 +108,8 @@ const panelCard: React.CSSProperties = {
 };
 
 // ── Active module tags ────────────────────────────────────────────────────────
-const ModuleTags: React.FC<{ hasHR: boolean; hasAccounting: boolean; hasMteja: boolean; hasDala: boolean; hasPOS: boolean; hasSignature: boolean; size?: "small" | "normal" }> = ({
-  hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, size = "normal",
+const ModuleTags: React.FC<{ hasHR: boolean; hasAccounting: boolean; hasMteja: boolean; hasDala: boolean; hasPOS: boolean; hasSignature: boolean; hasDispatch: boolean; size?: "small" | "normal" }> = ({
+  hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch, size = "normal",
 }) => {
   const fs = size === "small" ? 10 : 11;
   return (
@@ -119,6 +121,7 @@ const ModuleTags: React.FC<{ hasHR: boolean; hasAccounting: boolean; hasMteja: b
       {hasMteja ? <Tag color="cyan" style={{ fontSize: fs, margin: 0 }}>✓ CRM</Tag> : null}
       {hasDala ? <Tag color="orange" style={{ fontSize: fs, margin: 0 }}>✓ Dala</Tag> : null}
       {hasSignature ? <Tag color="red" style={{ fontSize: fs, margin: 0 }}>✓ Signature</Tag> : null}
+      {hasDispatch ? <Tag color="volcano" style={{ fontSize: fs, margin: 0 }}>✓ Dispatch</Tag> : null}
     </div>
   );
 };
@@ -228,6 +231,8 @@ const StepBasicInfo: React.FC<{
   hasAccounting: boolean;
   hasMteja: boolean;
   hasDala: boolean;
+  hasPOS: boolean;
+  hasDispatch: boolean;
   tenantModules: TenantModules;
   limitProducts: boolean;
   roleModules: RoleModuleScope[];
@@ -235,7 +240,7 @@ const StepBasicInfo: React.FC<{
   onToggleProduct: (scope: RoleModuleScope, checked: boolean) => void;
   productError?: string;
 }> = ({
-  roleType, onChange, error, onApplyPreset, hasHR, hasAccounting, hasMteja, hasDala,
+  roleType, onChange, error, onApplyPreset, hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasDispatch,
   tenantModules, limitProducts, roleModules, onLimitChange, onToggleProduct, productError,
 }) => {
   const tenantProducts = PRODUCTS.filter((p) => tenantModules[p.flag]);
@@ -251,6 +256,9 @@ const StepBasicInfo: React.FC<{
       if ((name.startsWith("CRM_")) && !hasMteja) return false;
       // Healthcare roles only for hospital-mode branches
       if (name.startsWith("HC_") && (localStorage.getItem("posMode") ?? "") !== "hospital") return false;
+      // Dispatch presets match what the role's products offer
+      if (name === "DISPATCH_CONTROLLER" && !hasPOS) return false;
+      if (name.startsWith("DISPATCH_") && !hasPOS && !hasDispatch) return false;
       // Hide Dala presets when Dala not enabled
       if ((name.startsWith("DALA_")) && !hasDala) return false;
       return true;
@@ -383,10 +391,11 @@ const StepPermissions: React.FC<{
   hasDala: boolean;
   hasPOS: boolean;
   hasSignature: boolean;
+  hasDispatch: boolean;
   selected: string[];
   onToggle: (key: string, checked: boolean) => void;
   onToggleAll: (keys: string[], checked: boolean) => void;
-}> = ({ groupedPermissions, hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, selected, onToggle, onToggleAll }) => {
+}> = ({ groupedPermissions, hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch, selected, onToggle, onToggleAll }) => {
   const [search, setSearch] = useState("");
   const [filterScope, setFilterScope] = useState<ModuleScope | "all">("all");
 
@@ -414,16 +423,16 @@ const StepPermissions: React.FC<{
   // first product it is shared with.
   const productSections = useMemo(() => {
     const enabled: Record<string, boolean> = {
-      core: true, pos: hasPOS, hr: hasHR, accounting: hasAccounting, crm: hasMteja, dala: hasDala, signature: hasSignature,
+      core: true, pos: hasPOS, hr: hasHR, accounting: hasAccounting, crm: hasMteja, dala: hasDala, signature: hasSignature, dispatch: hasDispatch,
     };
-    const order = ["core", "pos", "accounting", "crm", "hr", "dala", "signature"];
+    const order = ["core", "pos", "accounting", "crm", "hr", "dala", "signature", "dispatch"];
     const bySection: Record<string, [string, Permission[]][]> = {};
     Object.entries(filteredGroups).forEach(([mod, perms]) => {
       const section = getPermissionScopes(perms[0]).find((s) => enabled[s]) ?? "core";
       (bySection[section] ||= []).push([mod, perms]);
     });
     return order.filter((s) => bySection[s]).map((scope) => ({ scope, groups: bySection[scope] }));
-  }, [filteredGroups, hasPOS, hasHR, hasAccounting, hasMteja, hasDala, hasSignature]);
+  }, [filteredGroups, hasPOS, hasHR, hasAccounting, hasMteja, hasDala, hasSignature, hasDispatch]);
 
   // Only show scope filter tabs for enabled modules
   const scopeOptions = useMemo(() => {
@@ -679,13 +688,13 @@ const RoleModal: React.FC<{ edit?: boolean; data?: any; actionRef?: any }> = ({ 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tenantModules, limitProducts, roleModules]
   );
-  const { hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature } = roleFlags;
+  const { hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch } = roleFlags;
 
   // Rebuild permission groups whenever module flags change.
   // hasCRM maps to hasMteja — the CRM scope is gated on tenant.modules.crm.
   const groupedPermissions = useMemo(
-    () => getPermissionsGroupedByModuleForTenant({ hasHR, hasAccounting, hasCRM: hasMteja, hasDala, hasPOS, hasSignature }),
-    [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature]
+    () => getPermissionsGroupedByModuleForTenant({ hasHR, hasAccounting, hasCRM: hasMteja, hasDala, hasPOS, hasSignature, hasDispatch }),
+    [hasHR, hasAccounting, hasMteja, hasDala, hasPOS, hasSignature, hasDispatch]
   );
 
   // ── Populate when editing ─────────────────────────────────────────────────
@@ -823,6 +832,8 @@ const RoleModal: React.FC<{ edit?: boolean; data?: any; actionRef?: any }> = ({ 
       hasAccounting={hasAccounting}
       hasMteja={hasMteja}
       hasDala={hasDala}
+      hasPOS={hasPOS}
+      hasDispatch={hasDispatch}
       tenantModules={tenantModules}
       limitProducts={limitProducts}
       roleModules={roleModules}
@@ -839,6 +850,7 @@ const RoleModal: React.FC<{ edit?: boolean; data?: any; actionRef?: any }> = ({ 
       hasDala={hasDala}
       hasPOS={hasPOS}
       hasSignature={hasSignature}
+      hasDispatch={hasDispatch}
       selected={selectedPermissions}
       onToggle={handleToggle}
       onToggleAll={handleToggleAll}
@@ -876,7 +888,7 @@ const RoleModal: React.FC<{ edit?: boolean; data?: any; actionRef?: any }> = ({ 
       <Text strong style={{ fontSize: 13, color: C.darkText }}>
         {edit ? `Edit Role — ${data?.role_type || ""}` : "New Role"}
       </Text>
-      <ModuleTags hasHR={hasHR} hasAccounting={hasAccounting} hasMteja={hasMteja} hasDala={hasDala} hasPOS={hasPOS} hasSignature={hasSignature} size="small" />
+      <ModuleTags hasHR={hasHR} hasAccounting={hasAccounting} hasMteja={hasMteja} hasDala={hasDala} hasPOS={hasPOS} hasSignature={hasSignature} hasDispatch={hasDispatch} size="small" />
     </Space>
   );
 

@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { Button, Card, Checkbox, Empty, Form, Input, Modal, Radio, Select, Space, Spin, Tag, Typography, message } from "antd";
+import { Button, Card, Checkbox, DatePicker, Empty, Form, Input, Modal, Radio, Select, Space, Spin, Tag, Typography, message } from "antd";
 import { LoginOutlined, ReloadOutlined, SearchOutlined, WarningOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import dayjs, { type Dayjs } from "dayjs";
 import { createVisit, fetchPayers, fetchVisits, healthcareError, type PatientRow, type Visit } from "@services/healthcare";
 import { useHealthcareSettings } from "@hooks/useHealthcareSettings";
 import PatientPicker from "./PatientPicker";
@@ -40,23 +41,18 @@ const QueueTab: React.FC = () => {
   return (
     <Space direction="vertical" size={14} style={{ width: "100%" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <div style={{ flex: "1 1 220px" }}>
-          <Text strong style={{ fontSize: 16, display: "block" }}>
-            Patient queue
-          </Text>
-          <Text type="secondary" style={{ fontSize: 12.5 }}>
-            {visits.length} in the facility{urgent ? ` · ${urgent} urgent` : ""}
-          </Text>
-        </div>
         <Input
           allowClear
           prefix={<SearchOutlined />}
           placeholder="Find a patient"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          style={{ width: 220 }}
+          style={{ width: 240 }}
         />
-        <Button icon={<ReloadOutlined spin={isFetching} />} onClick={() => refetch()} aria-label="Refresh" />
+        <Text type={urgent ? "danger" : "secondary"} style={{ flex: 1, fontSize: 13 }}>
+          {urgent ? `${urgent} urgent` : ""}
+        </Text>
+        <Button type="text" icon={<ReloadOutlined spin={isFetching} />} onClick={() => refetch()} aria-label="Refresh" />
         {access.manageVisits && (
           <Button type="primary" icon={<LoginOutlined />} onClick={() => setCheckInOpen(true)}>
             Check in patient
@@ -81,9 +77,8 @@ const QueueTab: React.FC = () => {
           {stages.map((stage) => {
             const list = byStage(stage.key);
             return (
-              <div key={stage.key} style={{ background: "#f8fafc", border: "1px solid #eef2f7", borderRadius: 12, padding: 10, minHeight: 180 }}>
+              <div key={stage.key} style={{ background: "#f8fafc", borderRadius: 12, padding: 10, minHeight: 140 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 4, background: stage.color }} />
                   <Text strong>{stage.label}</Text>
                   <Text type="secondary" style={{ marginLeft: "auto", fontSize: 12 }}>
                     {list.length}
@@ -97,7 +92,8 @@ const QueueTab: React.FC = () => {
                         size="small"
                         hoverable
                         onClick={() => setOpenVisit(v._id)}
-                        style={{ borderLeft: `3px solid ${stage.color}`, borderRadius: 8 }}
+                        bordered={false}
+                        style={{ borderRadius: 8 }}
                         bodyStyle={{ padding: "8px 10px" }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
@@ -106,12 +102,9 @@ const QueueTab: React.FC = () => {
                           </Text>
                           {v.priority !== "normal" && <Tag color={PRIORITY_COLOR[v.priority]} style={{ marginRight: 0 }}>{v.priority}</Tag>}
                         </div>
-                        <Text type="secondary" style={{ fontSize: 12, display: "block" }}>
-                          {v.patient_number || v.visit_number}
-                        </Text>
                         <Space size={6} style={{ marginTop: 4 }}>
                           <Text type="secondary" style={{ fontSize: 12 }}>
-                            {waitedFor(v.checked_in_at)}
+                            {v.back_dated ? `Came ${dayjs(v.checked_in_at).format("DD MMM YYYY")}` : waitedFor(v.checked_in_at)}
                           </Text>
                           {v.payer !== "cash" && <Tag style={{ fontSize: 11, marginRight: 0 }}>{v.payer}</Tag>}
                           {v.has_allergies && <WarningOutlined style={{ color: "#dc2626" }} title="Has allergies" />}
@@ -121,7 +114,7 @@ const QueueTab: React.FC = () => {
                   </Space>
                 ) : (
                   <Text type="secondary" style={{ fontSize: 12, display: "block", textAlign: "center", padding: "24px 0" }}>
-                    {q ? "No match" : "No one here"}
+                    {q ? "No match" : "—"}
                   </Text>
                 )}
               </div>
@@ -149,6 +142,8 @@ const CheckInModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, 
   const [schemeId, setSchemeId] = useState<string>();
   const [memberNumber, setMemberNumber] = useState("");
   const [memberVerified, setMemberVerified] = useState(false);
+  const [earlier, setEarlier] = useState(false);
+  const [cameAt, setCameAt] = useState<Dayjs | null>(null);
 
   const { data: payers = [] } = useQuery({
     queryKey: ["healthcare-payers", "active"],
@@ -166,6 +161,8 @@ const CheckInModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, 
     setSchemeId(undefined);
     setMemberNumber("");
     setMemberVerified(false);
+    setEarlier(false);
+    setCameAt(null);
   };
 
   /** Picking a patient brings in their insurer and member number from their medical details. */
@@ -188,6 +185,7 @@ const CheckInModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, 
         visit_type: visitType,
         priority,
         payer,
+        ...(earlier && cameAt ? { checked_in_at: cameAt.toISOString() } : {}),
         ...(payer !== "cash" && settings.insurance
           ? { payer_id: payerId, scheme_id: schemeId, member_number: memberNumber, member_verified: memberVerified }
           : {}),
@@ -212,7 +210,7 @@ const CheckInModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, 
         onClose();
       }}
       okText="Check in"
-      okButtonProps={{ disabled: !patientId || needsPayer, icon: <LoginOutlined /> }}
+      okButtonProps={{ disabled: !patientId || needsPayer || (earlier && !cameAt), icon: <LoginOutlined /> }}
       confirmLoading={checkIn.isLoading}
       onOk={() => checkIn.mutate()}
       width={560}
@@ -221,6 +219,24 @@ const CheckInModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, 
       <Form layout="vertical">
         <Form.Item label="Patient" required>
           <PatientPicker value={patientId} onChange={pickPatient} canRegister={access.managePatients} permission={searchPermissionFor(access)} />
+        </Form.Item>
+        <Form.Item>
+          <Checkbox checked={earlier} onChange={(e) => setEarlier(e.target.checked)}>
+            Patient came on an earlier date
+          </Checkbox>
+          {earlier && (
+            <DatePicker
+              aria-label="When the patient came"
+              placeholder="Date and time they came"
+              showTime={{ format: "HH:mm" }}
+              format="DD MMM YYYY, HH:mm"
+              value={cameAt}
+              onChange={(d) => setCameAt(d)}
+              disabledDate={(d) => d.isAfter(dayjs(), "day")}
+              status={cameAt?.isAfter(dayjs()) ? "error" : undefined}
+              style={{ width: "100%", marginTop: 8 }}
+            />
+          )}
         </Form.Item>
         <Form.Item label="Visit">
           <Select value={visitType} onChange={setVisitType} options={Object.entries(VISIT_TYPE_LABEL).map(([value, label]) => ({ value, label }))} />

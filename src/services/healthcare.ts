@@ -96,6 +96,7 @@ export interface Visit {
   clinical_notes?: ClinicalNotes;
   diagnoses?: Diagnosis[];
   checked_in_at: string;
+  back_dated?: boolean;
   completed_at?: string | null;
   history?: { stage: string; by_name?: string; at: string; notes?: string }[];
   // List extras
@@ -251,6 +252,8 @@ export const createVisit = async (body: {
   scheme_id?: string;
   member_number?: string;
   member_verified?: boolean;
+  /** Only for a patient entered late: when they really came */
+  checked_in_at?: string;
 }): Promise<Visit> => unwrap(await axiosInstance.post(hc("/visits"), body, as("HEALTHCARE_VISITS_MANAGE")));
 
 export const fetchVisit = async (id: string): Promise<VisitDetail> =>
@@ -258,7 +261,7 @@ export const fetchVisit = async (id: string): Promise<VisitDetail> =>
 
 export const updateVisit = async (
   id: string,
-  body: Partial<Pick<Visit, "doctor_id" | "doctor_name" | "priority" | "payer" | "payer_id" | "scheme_id" | "member_number" | "member_verified">> & { cart_id?: string }
+  body: Partial<Pick<Visit, "doctor_id" | "doctor_name" | "priority" | "payer" | "payer_id" | "scheme_id" | "member_number" | "member_verified" | "checked_in_at">> & { cart_id?: string }
 ) =>
   unwrap<Visit>(await axiosInstance.patch(hc(`/visits/${id}`), body, as("HEALTHCARE_VISITS_MANAGE")));
 
@@ -450,9 +453,6 @@ export const saveLabResults = async (
   id: string,
   items: { item_id: string; results?: { parameter: string; value: string }[]; report?: string; complete?: boolean }[]
 ) => unwrap<LabOrder>(await axiosInstance.put(hc(`/lab-orders/${id}/results`), { items }, as("HEALTHCARE_LAB_WORK")));
-
-export const markLabOrderBilled = async (id: string) =>
-  unwrap<LabOrder>(await axiosInstance.post(hc(`/lab-orders/${id}/billed`), {}, as("HEALTHCARE_LAB_WORK")));
 
 export const cancelLabOrder = async (id: string, reason: string, permission = "HEALTHCARE_LAB_ORDER") =>
   unwrap<LabOrder>(await axiosInstance.post(hc(`/lab-orders/${id}/cancel`), { reason }, as(permission)));
@@ -801,3 +801,55 @@ export interface HealthcareDashboard {
  */
 export const fetchHealthcareDashboard = async (from: string, to: string, permission: string) =>
   unwrap<HealthcareDashboard>(await axiosInstance.get(hc("/dashboard"), { params: { from, to }, ...as(permission) }));
+
+// ─── Billing desk ────────────────────────────────────────────────────────────
+
+export interface BillingLine {
+  product_id: string;
+  product_type: "Product" | "Product_Inventory";
+  name: string;
+  quantity: number;
+  price: number;
+}
+
+/** One prescription or test order that is not on a bill yet. */
+export interface BillingCharge {
+  kind: "medicine" | "lab" | "imaging";
+  _id: string;
+  lines: BillingLine[];
+}
+
+/** A patient with something to bill, or sent to billing. */
+export interface PatientBill {
+  customer_id: string;
+  customer: PatientCustomer | null;
+  patient_number: string;
+  lines: (BillingLine & { kind: BillingCharge["kind"] })[];
+  total: number;
+  since: string;
+  /** The slot their bill is already open on */
+  table_id: string | null;
+  visit: { _id: string; visit_number: string; payer: "cash" | "insurance" | "corporate"; paid: boolean } | null;
+}
+
+export const BILLS_QUERY_KEY = "healthcare-bills";
+
+export const fetchBills = async (): Promise<PatientBill[]> => unwrap(await axiosInstance.get(hc("/bills"), as("CART_VIEW_ITEMS")));
+
+/** Takes everything the patient owes off the list, once, to put on this cart. */
+export const takeBill = async (customer_id: string, cart_id: string): Promise<BillingCharge[]> =>
+  unwrap(await axiosInstance.post(hc("/bills/take"), { customer_id, cart_id }, as("CART_ADD_ITEM")));
+
+/** Puts back what couldn't be added to the cart. */
+export const returnBill = async (charges: BillingCharge[]) => {
+  await axiosInstance.post(hc("/bills/return"), { charges }, as("CART_ADD_ITEM"));
+};
+
+/** Remembers which cart the visit is paid on, for a patient with nothing to take. */
+export const linkBill = async (customer_id: string, cart_id: string) => {
+  await axiosInstance.post(hc("/bills/link"), { customer_id, cart_id }, as("CART_ADD_ITEM"));
+};
+
+export const finishBillVisit = async (visit_id: string) => {
+  await axiosInstance.post(hc("/bills/finish"), { visit_id }, as("CART_ADD_ITEM"));
+};

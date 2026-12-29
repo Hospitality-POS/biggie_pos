@@ -37,6 +37,7 @@ export const pushTargetUrl = (data: PushData = {}): string => {
         return `/omnichannel?conversation=${encodeURIComponent(data.conversation_id)}`;
     }
     if (type.startsWith("leave_")) return "/hr/leave";
+    if (type.startsWith("dispatch_")) return "/dispatch";
     return "/notifications";
 };
 

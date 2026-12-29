@@ -12,6 +12,7 @@ import {
 import * as Sentry from "@sentry/react";
 import { Suspense } from "react";
 import { lazyWithReload } from "@utils/lazyWithReload";
+import { DISPATCH_BOARD_PERMISSIONS } from "@hooks/useDispatchConfig";
 import Private, { AdminRoute } from "@components/layout/private/Private";
 import NotFound from "@routes/NotFound";
 import { Spin } from "antd";
@@ -169,6 +170,8 @@ const TABLES_PERMISSIONS = [
   "HEALTHCARE_LAB_VIEW",
   "HEALTHCARE_CLAIMS_VIEW",
   "HEALTHCARE_INPATIENT_VIEW",
+  "DISPATCH_AMBULANCE_VIEW",
+  "DISPATCH_AMBULANCE_MANAGE",
 ];
 // The POS dashboard: sales for those who may see them; in hospital mode the
 // facility section for clinical staff too (the page hides sales from them)
@@ -202,6 +205,9 @@ const NotesPage = lazyWithReload(() => import("@modules/pesa/pages/invoices/Note
 const BankStatementPage = lazyWithReload(() => import("@modules/pesa/pages/banking/BankStatementPage"));
 const BankReconciliationPage = lazyWithReload(() => import("@modules/pesa/pages/banking/BankReconciliationPage"));
 const UnifiedReportsPage = lazyWithReload(() => import("src/pages/Report/UnifiedReportsPage"));
+
+// Dispatch: ambulances and deliveries (Duka Only)
+const DispatchPage = lazyWithReload(() => import("src/pages/Dispatch/DispatchPage"));
 
 // Petty Cash & Refunds (Duka Only)
 const PettyCashListPage = lazyWithReload(() => import("@modules/duka/pages/orders/PettyCashListPage"));
@@ -672,6 +678,9 @@ const routes = sentryCreateBrowserRouter(
         <Route path="help-center" errorElement={<NotFound />}
           element={<Suspense fallback={fullscreenSpin}><HelpCenter /></Suspense>} />
 
+        <Route path="dispatch" errorElement={<NotFound />}
+          element={dukaPage(DispatchPage, DISPATCH_BOARD_PERMISSIONS)} />
+
         {/* Petty Cash & Refunds (Duka Only) */}
         <Route path="petty-cash" errorElement={<NotFound />}
           element={dukaPage(PettyCashListPage, "ORDERS_VIEW_DASHBOARD")} />
@@ -863,6 +872,9 @@ const routes = sentryCreateBrowserRouter(
 
         <Route path="tables" errorElement={<NotFound />}
           element={dukaAdminPage(Table, TABLES_PERMISSIONS)} />
+
+        <Route path="dispatch" errorElement={<NotFound />}
+          element={dukaAdminPage(DispatchPage, DISPATCH_BOARD_PERMISSIONS)} />
 
         <Route path="home-dashboard" errorElement={<NotFound />}
           element={guardedAdminPage(DashboardAdminPage, "UNIFIED_DASHBOARD_VIEW")} />

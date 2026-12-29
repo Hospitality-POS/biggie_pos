@@ -114,9 +114,9 @@ export const facilityWords = (type: FacilityType): FacilityWords => {
 
 /** Tab order on the POS screen: the desk each kind of branch spends its day at comes first. */
 export const facilityTabOrder = (type: FacilityType): string[] => {
-  if (type === "pharmacy") return ["billing", "pharmacy", "claims", "queue", "lab", "wards"];
-  if (type === "diagnostic") return ["queue", "lab", "billing", "claims", "pharmacy", "wards"];
-  return ["queue", "lab", "pharmacy", "wards", "billing", "claims"];
+  if (type === "pharmacy") return ["billing", "pharmacy", "claims", "queue", "lab", "wards", "ambulance"];
+  if (type === "diagnostic") return ["queue", "lab", "billing", "claims", "pharmacy", "wards", "ambulance"];
+  return ["queue", "ambulance", "lab", "pharmacy", "wards", "billing", "claims"];
 };
 
 const STORAGE_KEY = "healthcareFacility";

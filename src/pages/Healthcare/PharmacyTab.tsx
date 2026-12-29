@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, Button, Drawer, InputNumber, Modal, Input, Segmented, Space, Spin, Table, Tag, Typography, message } from "antd";
-import { FileAddOutlined, PrinterOutlined, ShoppingCartOutlined } from "@ant-design/icons";
+import { PlusOutlined, PrinterOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import {
+  BILLS_QUERY_KEY,
   cancelPrescription,
   dispensePrescription,
   fetchPrescription,
@@ -18,7 +18,7 @@ import { fetchShop } from "@services/shops";
 import { AllergyBanner, AllergyWarnings } from "./AllergyBanner";
 import PatientPickModal from "./PatientPickModal";
 import PrescriptionModal from "./PrescriptionModal";
-import { RX_STATUS, patientName, printDispensingLabels, useAddToBill, useHealthcareAccess, useMedicineOptions } from "./shared";
+import { RX_STATUS, patientName, printDispensingLabels, useHealthcareAccess, waitedFor } from "./shared";
 
 const { Text } = Typography;
 
@@ -42,14 +42,6 @@ const PharmacyTab: React.FC = () => {
   return (
     <Space direction="vertical" size={14} style={{ width: "100%" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <div style={{ flex: "1 1 220px" }}>
-          <Text strong style={{ fontSize: 16, display: "block" }}>
-            Pharmacy
-          </Text>
-          <Text type="secondary" style={{ fontSize: 12.5 }}>
-            Prescriptions from the doctor or brought in from outside
-          </Text>
-        </div>
         <Segmented<Filter>
           value={filter}
           onChange={setFilter}
@@ -59,8 +51,9 @@ const PharmacyTab: React.FC = () => {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
+        <span style={{ flex: 1 }} />
         {access.dispense && (
-          <Button type="primary" icon={<FileAddOutlined />} onClick={() => setPickOpen(true)}>
+          <Button icon={<PlusOutlined />} onClick={() => setPickOpen(true)}>
             Outside prescription
           </Button>
         )}
@@ -81,26 +74,35 @@ const PharmacyTab: React.FC = () => {
         rowKey="_id"
         size="middle"
         loading={isFetching}
-        dataSource={data}
-        scroll={{ x: 720 }}
+        // Whoever has waited longest comes first
+        dataSource={filter === "open" ? [...data].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : data}
+        scroll={{ x: 560 }}
+        pagination={{ pageSize: 20, hideOnSinglePage: true }}
         onRow={(r) => ({ onClick: () => setOpenId(r._id), style: { cursor: "pointer" } })}
         locale={{ emptyText: filter === "open" ? "Nothing waiting at the pharmacy" : "No prescriptions" }}
         columns={[
-          { title: "Time", dataIndex: "createdAt", width: 110, render: (d: string) => dayjs(d).format("DD MMM HH:mm") },
           {
             title: "Patient",
             render: (_, r) => (
-              <span>
-                <Text strong>{patientName(r.customer)}</Text>{" "}
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {r.patient_number}
+              <div style={{ lineHeight: 1.4 }}>
+                <Text strong>{patientName(r.customer)}</Text>
+                <Text type="secondary" style={{ fontSize: 12.5, display: "block" }}>
+                  {r.source === "external" ? r.external_reference || "Outside prescription" : r.prescriber_name || r.patient_number}
                 </Text>
-              </span>
+              </div>
             ),
           },
           { title: "Medicines", render: (_, r) => r.items.map((i) => i.name).join(", ") },
-          { title: "From", width: 160, render: (_, r) => (r.source === "external" ? r.external_reference || "Outside" : r.prescriber_name || "—") },
-          { title: "Status", width: 130, render: (_, r) => <Tag color={RX_STATUS[r.status].color}>{RX_STATUS[r.status].label}</Tag> },
+          {
+            title: filter === "open" ? "Waiting" : "Date",
+            width: 150,
+            render: (_, r) => (
+              <Space size={8}>
+                {filter === "open" ? waitedFor(r.createdAt) : dayjs(r.dispensed_at || r.createdAt).format("DD MMM, HH:mm")}
+                {r.status === "partially_dispensed" && <Tag color="orange" style={{ marginRight: 0 }}>Part given</Tag>}
+              </Space>
+            ),
+          },
         ]}
       />
 
@@ -122,19 +124,14 @@ const PharmacyTab: React.FC = () => {
   );
 };
 
-/** Dispense a prescription: how much of each line, from which batch, then bill and label it. */
+/** Dispense a prescription: how much of each line and from which batch. Billing then has it on their list. */
 const DispenseDrawer: React.FC<{ prescriptionId: string | null; onClose: () => void }> = ({ prescriptionId, onClose }) => {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const access = useHealthcareAccess();
-  const addToBill = useAddToBill();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [lastDispensed, setLastDispensed] = useState<DispensedLine[]>([]);
-  const [billing, setBilling] = useState(false);
-  const { data: medicines = [] } = useMedicineOptions(!!prescriptionId);
   const shopId = localStorage.getItem("shopId");
   const { data: shop } = useQuery({ queryKey: ["shop", shopId], queryFn: () => fetchShop(shopId ?? ""), enabled: !!shopId });
-  const priceOf = useMemo(() => new Map(medicines.map((m) => [m._id, m.price])), [medicines]);
 
   const { data: rx, isLoading } = useQuery({
     queryKey: ["healthcare-prescription", prescriptionId],
@@ -157,6 +154,7 @@ const DispenseDrawer: React.FC<{ prescriptionId: string | null; onClose: () => v
     queryClient.invalidateQueries({ queryKey: ["healthcare-prescriptions"] });
     queryClient.invalidateQueries({ queryKey: ["healthcare-visits"] });
     queryClient.invalidateQueries({ queryKey: ["healthcare-batches"] });
+    queryClient.invalidateQueries({ queryKey: [BILLS_QUERY_KEY] });
   };
 
   const dispense = useMutation({
@@ -168,7 +166,6 @@ const DispenseDrawer: React.FC<{ prescriptionId: string | null; onClose: () => v
           .map(([item_id, quantity]) => ({ item_id, quantity }))
       ),
     onSuccess: ({ dispensed }) => {
-      message.success("Dispensed");
       setLastDispensed(dispensed);
       refresh();
     },
@@ -198,23 +195,6 @@ const DispenseDrawer: React.FC<{ prescriptionId: string | null; onClose: () => v
         }
       },
     });
-  };
-
-  const bill = async () => {
-    setBilling(true);
-    try {
-      const { slotName } = await addToBill(
-        lastDispensed.map((l) => ({ product_id: l.product_id, name: l.name, quantity: l.quantity, price: priceOf.get(l.product_id) ?? 0 }))
-      );
-      message.success(`Added to the bill${slotName ? ` on ${slotName}` : ""}`);
-      setLastDispensed([]);
-      // Billing is the next tab on the same hospital screen
-      navigate({ search: "?tab=billing" });
-    } catch (error) {
-      message.error((error as Error).message || "Couldn't add to the bill");
-    } finally {
-      setBilling(false);
-    }
   };
 
   const printLabels = () => {
@@ -347,15 +327,13 @@ const DispenseDrawer: React.FC<{ prescriptionId: string | null; onClose: () => v
             </Text>
           )}
 
+          {!!lastDispensed.length && (
+            <Alert type="success" showIcon message="Dispensed" description="Billing has it on their list. Nothing else to do here." />
+          )}
           <Space wrap>
             {open && access.dispense && (
               <Button type="primary" disabled={!anyToGive} loading={dispense.isLoading} onClick={() => dispense.mutate()}>
                 Dispense
-              </Button>
-            )}
-            {!!lastDispensed.length && (
-              <Button icon={<ShoppingCartOutlined />} loading={billing} onClick={bill}>
-                Add to bill on POS
               </Button>
             )}
             {rx.items.some((i) => i.dispensed_quantity > 0) && (

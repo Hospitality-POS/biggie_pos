@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from "react";
 import { Spin } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import {
+  CarOutlined,
   ExperimentOutlined,
   FileProtectOutlined,
   MedicineBoxOutlined,
@@ -11,11 +12,14 @@ import {
 } from "@ant-design/icons";
 import { useSearchParams } from "react-router-dom";
 import { useHealthcareSettings } from "@hooks/useHealthcareSettings";
+import { useDispatchConfig } from "@hooks/useDispatchConfig";
 import { useHealthcareAccess } from "@pages/Healthcare/shared";
 import { getPermissionChecker } from "@utils/getPermissionChecker";
 import { facilityTabOrder } from "@utils/healthcareFacility";
 import { fetchAdmissions, fetchLabOrders, fetchPrescriptions, fetchVisits } from "@services/healthcare";
+import { fetchJobs } from "@services/dispatch";
 import { usePrimaryColor } from "@context/PrimaryColorContext";
+import BillingQueue, { BILLING_QUEUE_SPACE, useBills } from "@pages/Healthcare/BillingQueue";
 import HospitalPage from "./HospitalPage";
 
 const QueueTab = lazy(() => import("@pages/Healthcare/QueueTab"));
@@ -23,12 +27,13 @@ const LabTab = lazy(() => import("@pages/Healthcare/LabTab"));
 const PharmacyTab = lazy(() => import("@pages/Healthcare/PharmacyTab"));
 const ClaimsTab = lazy(() => import("@pages/Healthcare/ClaimsTab"));
 const WardsTab = lazy(() => import("@pages/Healthcare/WardsTab"));
+const DispatchBoard = lazy(() => import("@pages/Dispatch/DispatchBoard"));
 
 // Height of the tab bar, so the billing screen still fits the window
 const TAB_BAR_HEIGHT = 48;
-const TAB_BAR_SPACE = TAB_BAR_HEIGHT + 8;
+const TAB_BAR_SPACE = TAB_BAR_HEIGHT + 8 + 40; // with the page's own padding, so only the panels scroll
 
-export type WorkspaceTab = "queue" | "lab" | "pharmacy" | "wards" | "billing" | "claims";
+export type WorkspaceTab = "queue" | "lab" | "pharmacy" | "wards" | "billing" | "claims" | "ambulance";
 
 /**
  * The one screen for a hospital-mode branch, in the order a patient moves
@@ -41,6 +46,8 @@ export type WorkspaceTab = "queue" | "lab" | "pharmacy" | "wards" | "billing" | 
 const HospitalWorkspace: React.FC = () => {
   const settings = useHealthcareSettings();
   const access = useHealthcareAccess();
+  const dispatch = useDispatchConfig();
+  const ambulance = dispatch.types.find((t) => t.key === "ambulance");
   const canBill = getPermissionChecker()("CART_VIEW_ITEMS");
   const [params, setParams] = useSearchParams();
   const order = facilityTabOrder(settings.facilityType);
@@ -48,6 +55,7 @@ const HospitalWorkspace: React.FC = () => {
 
   const tabs = [
     settings.visits && access.viewVisits && { value: "queue", label: "Queue", icon: <TeamOutlined /> },
+    ambulance && { value: "ambulance", label: "Vehicle trips", icon: <CarOutlined /> },
     settings.diagnostics && access.viewLab && { value: "lab", label: settings.lab ? "Lab" : "Imaging", icon: <ExperimentOutlined /> },
     settings.prescriptions && access.viewPrescriptions && { value: "pharmacy", label: "Pharmacy", icon: <MedicineBoxOutlined /> },
     settings.inpatient && access.viewInpatients && { value: "wards", label: "Wards", icon: <HomeOutlined /> },
@@ -89,15 +97,32 @@ const HospitalWorkspace: React.FC = () => {
     enabled: has("wards"),
     refetchInterval: 60_000,
   });
+  const { data: openTrips = [] } = useQuery({
+    queryKey: ["dispatch-jobs", "ambulance", "open"],
+    queryFn: () => fetchJobs(ambulance!, true),
+    enabled: has("ambulance"),
+    refetchInterval: 15_000,
+  });
+  const { data: bills = [] } = useBills(has("billing") && settings.enabled);
   const counts: Partial<Record<WorkspaceTab, number>> = {
     queue: openVisits.length,
     lab: openLab.length,
     pharmacy: openRx.length,
     wards: inWard.length,
+    ambulance: openTrips.length,
+    billing: bills.length,
   };
 
-  // Healthcare off (or only billing allowed): the POS exactly as it was
-  if (tabs.length <= 1 && canBill) return <HospitalPage />;
+  // Healthcare off: the POS exactly as it was. A cashier with only billing
+  // rights gets no tabs, but still the patients waiting to pay.
+  if (tabs.length <= 1 && canBill) {
+    return (
+      <>
+        <BillingQueue bills={bills} />
+        <HospitalPage topOffset={bills.length ? BILLING_QUEUE_SPACE + 40 : 0} />
+      </>
+    );
+  }
 
   const requested = params.get("tab") as WorkspaceTab | null;
   // The first desk for this kind of branch opens first
@@ -120,6 +145,8 @@ const HospitalWorkspace: React.FC = () => {
           gap: 4,
           padding: "0 4px",
           overflowX: "auto",
+          overflowY: "hidden",
+          scrollbarWidth: "none",
           borderBottom: "1px solid #e8edf3",
           marginBottom: 8,
         }}
@@ -148,7 +175,6 @@ const HospitalWorkspace: React.FC = () => {
                 fontWeight: on ? 600 : 500,
                 color: on ? primaryColor : "#475569",
                 borderBottom: `2px solid ${on ? primaryColor : "transparent"}`,
-                marginBottom: -1,
               }}
             >
               <span style={{ fontSize: 15 }}>{t.icon}</span>
@@ -174,7 +200,12 @@ const HospitalWorkspace: React.FC = () => {
           );
         })}
       </nav>
-      {active === "billing" && <HospitalPage topOffset={TAB_BAR_SPACE} />}
+      {active === "billing" && (
+        <>
+          <BillingQueue bills={bills} />
+          <HospitalPage topOffset={TAB_BAR_SPACE + (bills.length ? BILLING_QUEUE_SPACE : 0)} />
+        </>
+      )}
       {active !== "billing" && (
         <div style={{ height: `calc(100vh - ${80 + TAB_BAR_SPACE}px)`, overflowY: "auto", padding: "4px 4px 24px" }}>
           <Suspense fallback={loading}>
@@ -183,6 +214,7 @@ const HospitalWorkspace: React.FC = () => {
             {active === "pharmacy" && <PharmacyTab />}
             {active === "wards" && <WardsTab />}
             {active === "claims" && <ClaimsTab />}
+            {active === "ambulance" && ambulance && <DispatchBoard type={ambulance} pushEnabled={dispatch.pushEnabled} />}
           </Suspense>
         </div>
       )}

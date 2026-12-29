@@ -72,7 +72,7 @@ import {
   printDischargeSummary,
   printInpatientBill,
   searchPermissionFor,
-  useAddToBill,
+  usePatientBill,
   useHealthcareAccess,
 } from "./shared";
 
@@ -437,7 +437,7 @@ const AdmissionDrawer: React.FC<{ admissionId: string | null; onClose: () => voi
   const access = useHealthcareAccess();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const addToBill = useAddToBill();
+  const { openBill, addLines } = usePatientBill();
   const [chargeOpen, setChargeOpen] = useState(false);
   const [depositOpen, setDepositOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -481,7 +481,9 @@ const AdmissionDrawer: React.FC<{ admissionId: string | null; onClose: () => voi
     const missing = a.bill.lines.length - billable.length;
     setSending(true);
     try {
-      const { slotName } = await addToBill(
+      const cart = await openBill({ _id: a.customer_id, name: patientName(a.customer) });
+      const failed = await addLines(
+        cart,
         billable.map((l) => ({
           product_id: String(l.product_id),
           product_type: l.product_type,
@@ -490,8 +492,10 @@ const AdmissionDrawer: React.FC<{ admissionId: string | null; onClose: () => voi
           price: l.unit_price,
         }))
       );
+      if (billable.length && failed.length === billable.length) throw new Error("Couldn't add the bill to the POS");
       await markAdmissionBilled(a._id);
-      message.success(`Bill added to the POS${slotName ? ` on ${slotName}` : ""}`);
+      if (failed.length) message.error(`Couldn't add ${failed.map((l) => l.name).join(", ")}. Add them on the bill by hand.`, 8);
+      message.success(`Bill added to the POS${cart.slotName ? ` on ${cart.slotName}` : ""}`);
       if (missing) message.warning(`${missing} line(s) have no POS item (set the ward's bed charge item) and were left out`);
       refresh();
       navigate({ search: "?tab=billing" });
